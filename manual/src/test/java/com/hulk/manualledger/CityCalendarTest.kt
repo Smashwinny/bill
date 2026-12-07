@@ -98,4 +98,55 @@ class CityCalendarTest {
         assertEquals(CityCalendarModel.GROUND_Z + height,
             scene.buildings.filter { it.day == 29 }.flatMap { it.corners }.maxOf { it.z }, .0001f)
     }
+
+    @Test fun floorFormsVaryByCategoryPositionAndHeightTier() {
+        val microLayer = CityLayer(CityFloor("m", "饮食", 10), 0f, 0.02f)
+        assertEquals(CityFloorForm.MICRO_SLAB, CityCalendarModel.floorForm(microLayer, 0, 3, CityBuildingStyle.HOUSE))
+
+        val baseLayer = CityLayer(CityFloor("b", "居家", 500), 0f, 0.25f)
+        assertEquals(CityFloorForm.PODIUM, CityCalendarModel.floorForm(baseLayer, 0, 4, CityBuildingStyle.TERRACE))
+
+        val topLayer = CityLayer(CityFloor("t", "娱乐", 500), 0.75f, 1.0f)
+        assertEquals(CityFloorForm.CROWN, CityCalendarModel.floorForm(topLayer, 3, 4, CityBuildingStyle.TERRACE))
+
+        // Mid floors differentiate by category and alternate across consecutive transactions
+        val foodA = CityLayer(CityFloor("f1", "饮食", 300), 0.2f, 0.45f)
+        val foodB = CityLayer(CityFloor("f2", "饮食", 300), 0.45f, 0.70f)
+        val transit = CityLayer(CityFloor("tr", "交通", 300), 0.2f, 0.45f)
+        val shop = CityLayer(CityFloor("sh", "购物", 300), 0.2f, 0.45f)
+        val home = CityLayer(CityFloor("hm", "居家", 300), 0.2f, 0.45f)
+
+        val formFoodEven = CityCalendarModel.floorForm(foodA, 2, 5, CityBuildingStyle.PAGODA)
+        val formFoodOdd = CityCalendarModel.floorForm(foodB, 1, 5, CityBuildingStyle.PAGODA)
+        assertNotEquals(formFoodEven, formFoodOdd)
+        assertEquals(CityFloorForm.RIBBON_GLASS, CityCalendarModel.floorForm(transit, 2, 5, CityBuildingStyle.PAGODA))
+        assertEquals(CityFloorForm.CANTILEVER, CityCalendarModel.floorForm(shop, 2, 5, CityBuildingStyle.PAGODA))
+        assertEquals(CityFloorForm.BAY_WINDOW, CityCalendarModel.floorForm(home, 2, 5, CityBuildingStyle.PAGODA))
+    }
+
+    @Test fun architecturalDetailsGenerateWindowsCornicesShadowsAndSelectionRingWithinExactBounds() {
+        val days = mapOf(
+            1 to listOf(
+                CityFloor("a", "居家", 400),
+                CityFloor("b", "饮食", 300),
+                CityFloor("c", "交通", 350),
+                CityFloor("d", "购物", 350),
+                CityFloor("e", "娱乐", 300),
+            ),
+            5 to listOf(CityFloor("rent", "住房", 2500)),
+        )
+        val scene = buildCityScene(month, days, today = 1)
+        assertTrue("Expected cast shadows for non-empty days", scene.shadows.size == 2)
+        assertTrue("Expected glowing windows on architectural floors", scene.buildings.any { it.kind == CityFaceKind.WINDOW })
+        assertTrue("Expected architectural cornices", scene.buildings.any { it.kind == CityFaceKind.CORNICE })
+        assertTrue("Expected selection ring on selected day", scene.ground.any { it.kind == CityFaceKind.SELECTED_RING && it.day == 1 })
+
+        val maxDaily = days.values.maxOf(CityCalendarModel::total)
+        val day1Expected = CityCalendarModel.height(CityCalendarModel.total(days.getValue(1)), maxDaily)
+        val day5Expected = CityCalendarModel.height(CityCalendarModel.total(days.getValue(5)), maxDaily)
+        val day1MaxZ = scene.buildings.filter { it.day == 1 }.flatMap { it.corners }.maxOf { it.z } - CityCalendarModel.GROUND_Z
+        val day5MaxZ = scene.buildings.filter { it.day == 5 }.flatMap { it.corners }.maxOf { it.z } - CityCalendarModel.GROUND_Z
+        assertEquals(day1Expected, day1MaxZ, 0.0001f)
+        assertEquals(day5Expected, day5MaxZ, 0.0001f)
+    }
 }

@@ -45,4 +45,22 @@ class CurrencySandtableTest {
         assertTrue(CalendarProjection.contains(polygon,center.x,center.y))
         assertFalse(CalendarProjection.contains(polygon,0f,0f))
     }
+
+    @Test fun cameraPresetsAndPanOffsetTransformProjectedCoordinatesCleanly() {
+        val origin = ScenePoint(0f, 0f, 0f)
+        val base = CalendarProjection(800f, 600f, -22f, 52f, 1f, panX = 0f, panY = 0f).project(origin)
+        val panned = CalendarProjection(800f, 600f, -22f, 52f, 1f, panX = 45f, panY = -30f).project(origin)
+        assertEquals(base.x + 45f, panned.x, 0.001f)
+        assertEquals(base.y - 30f, panned.y, 0.001f)
+
+        val state = SandtableCameraState(yaw = 40f, pitch = 30f, zoom = 1.6f, panX = 25f, panY = -15f, preset = null)
+        val panorama = state.withPreset(CityCameraPreset.PANORAMA)
+        assertEquals(CityCameraPreset.PANORAMA, panorama.preset)
+        assertEquals(CityCameraPreset.PANORAMA.yaw, panorama.yaw, 0.001f)
+        assertEquals(CityCameraPreset.PANORAMA.pitch, panorama.pitch, 0.001f)
+        assertEquals(CityCameraPreset.PANORAMA.zoom, panorama.zoom, 0.001f)
+        assertEquals(0f, panorama.panX, 0.001f)
+        assertEquals(0f, panorama.panY, 0.001f)
+        assertTrue(CityCameraPreset.TOP_DOWN.pitch > CityCameraPreset.FRONT.pitch)
+    }
 }
