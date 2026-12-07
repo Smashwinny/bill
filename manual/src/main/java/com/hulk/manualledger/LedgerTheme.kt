@@ -29,10 +29,10 @@ internal val LedgerColorScheme = lightColorScheme(
 )
 
 internal val RedLedgerColorScheme = LedgerColorScheme.copy(
-    primary = Color(0xFF9A4553), primaryContainer = Color(0xFFF3E5E6),
-    onPrimaryContainer = Color(0xFF6F2E3B), secondary = Color(0xFF76666A),
-    secondaryContainer = Color(0xFFF0E7E7), onSecondaryContainer = Color(0xFF603C43),
-    surfaceTint = Color(0xFF9A4553),
+    primary = Color(0xFFB83242), primaryContainer = Color(0xFFFBE7E9),
+    onPrimaryContainer = Color(0xFF7A1D29), secondary = Color(0xFF76666A),
+    secondaryContainer = Color(0xFFF3E9EA), onSecondaryContainer = Color(0xFF5D343C),
+    surfaceTint = Color(0xFFB83242),
 )
 
 private val LedgerTypography = Typography(

@@ -35,7 +35,7 @@ internal fun CategoryFrequencyCard(categories: List<LedgerBrowsing.CategoryFrequ
                         CategoryBadge(category.name)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(category.name, style = MaterialTheme.typography.titleSmall)
-                            Text("¥${AmountExpression.format(category.amountCents)}", style = MaterialTheme.typography.bodySmall,
+                            Text(money(category.amountCents), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.secondary)
                         }
                         Column(horizontalAlignment = Alignment.End) {

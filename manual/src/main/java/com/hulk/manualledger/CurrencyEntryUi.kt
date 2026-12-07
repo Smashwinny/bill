@@ -1,10 +1,14 @@
 package com.hulk.manualledger
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -62,10 +66,35 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
         }
     }, confirmButton = {}, dismissButton = { TextButton(onClick = { choosingCurrency = false }) { Text("取消") } })
     Column {
-        TextButton(onClick = { choosingCurrency = true }, modifier = Modifier.testTag("choose-currency")) {
-            Text("${entry.currency} · ${LedgerCurrencies.names[entry.currency]} ▾")
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .7f),
+                border = BorderStroke(.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = .2f)),
+                modifier = Modifier.testTag("choose-currency").clickable { choosingCurrency = true },
+            ) {
+                Text(
+                    "${entry.currency} · ${LedgerCurrencies.names[entry.currency]} ▾",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            if (value.isNotBlank()) {
+                TextButton(
+                    onClick = { onValue("") },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 28.dp),
+                ) {
+                    Text("清空", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                }
+            }
         }
-        TextField(value, { onValue(it.take(120)) }, label = { Text("金额") }, placeholder = { Text("0.00") },
+        TextField(value, { onValue(it.take(120)) }, label = { Text("金额（支持加减乘除）") }, placeholder = { Text("0.00") },
             singleLine = true, textStyle = MaterialTheme.typography.headlineLarge,
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
@@ -78,6 +107,27 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                     ?: if (entry.loading && entry.currency != "CNY") "正在获取汇率…"
                     else entry.result.exceptionOrNull()?.message ?: "金额无效")
             }), modifier = Modifier.fillMaxWidth().testTag("amount-expression"), shape = RoundedCornerShape(16.dp))
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val operators = listOf("+" to "+", "-" to "-", "×" to "*", "÷" to "/", "(" to "(", ")" to ")")
+            items(operators) { (label, op) ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .75f),
+                    modifier = Modifier.clickable { onValue((value + op).take(120)) },
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
         booked?.quote?.let { quote ->
             Text("1 ${quote.currency} ≈ ¥${quote.cnyPerUnit.toBigDecimal().setScale(4, java.math.RoundingMode.HALF_UP)} · ${quote.date} · ${quote.source}" +
                 if (entry.stale) " · 缓存汇率" else "",
