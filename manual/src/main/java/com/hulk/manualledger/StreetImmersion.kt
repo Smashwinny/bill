@@ -25,20 +25,23 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
 @Composable
-internal fun StreetImmersion(touring: Boolean, surface: GLSurfaceView?, onPause: () -> Unit) {
+internal fun StreetImmersion(
+    touring: Boolean, surface: GLSurfaceView?,
+    onForeground: (Boolean) -> Unit, onPause: () -> Unit,
+) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val latestTouring by rememberUpdatedState(touring)
-    val latestPause by rememberUpdatedState(onPause)
+    val latestForeground by rememberUpdatedState(onForeground)
     DisposableEffect(lifecycle, surface) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    if (latestTouring) latestPause()
+                    latestForeground(false)
                     surface?.onPause()
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     surface?.onResume()
                     surface?.requestRender()
+                    latestForeground(true)
                 }
                 else -> Unit
             }

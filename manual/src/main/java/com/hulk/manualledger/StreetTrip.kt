@@ -9,5 +9,7 @@ internal class StreetTrip(
     val destination: StreetCamera,
     val targetDay: Int?,
 ) {
-    val clock = StreetPlayback(StreetJourney(month, origin, destination))
+    private val path = StreetJourney(month, origin, destination)
+    val points get() = path.points
+    val clock = StreetPlayback(path)
 }

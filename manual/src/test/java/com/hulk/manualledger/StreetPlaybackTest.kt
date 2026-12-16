@@ -10,6 +10,19 @@ class StreetPlaybackTest {
     private val start = StreetCamera.forDay(month, 1, .6f)
     private val route = StreetRoute(start, month, setOf(1, 28))
 
+    @Test fun backgroundTimeDoesNotCompleteOutboundOrReturnJourney() {
+        val destination = StreetCamera.forDay(month, 28, 1.2f)
+        for (path in listOf(StreetJourney(month, start, destination), StreetJourney(month, destination, start))) {
+            val clock = StreetPlayback(path)
+            clock.frame(0L)
+            val saved = clock.frame(500_000_000L)
+            clock.pause()
+            assertEquals(saved, clock.frame(15_500_000_000L))
+            assertFalse(clock.finished)
+            assertEquals(path.at(1f), clock.frame(16_000_000_000L))
+        }
+    }
+
     @Test fun continuingBetweenRowsPreservesDirectionAndExcludesPausedTime() {
         val playback = StreetPlayback(route)
         val step = (1..(route.duration * 10).toInt()).first {

@@ -23,6 +23,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.YearMonth
 
+internal data class StreetPeak(val amountCents: Long, val dates: List<Int>) {
+    /** Step through ties in calendar order, regardless of ledger insertion order. */
+    fun next(target: Int): Int = dates[(dates.indexOf(target) + 1) % dates.size]
+}
+
+internal fun streetPeak(month: YearMonth, days: Map<Int, List<CityFloor>>): StreetPeak? {
+    val totals = days.filter { (date, records) -> month.isValidDay(date) && records.isNotEmpty() }
+        .mapValues { (_, records) -> records.sumOf { it.amountCents } }
+    val peak = totals.values.maxOrNull() ?: return null
+    return StreetPeak(peak, totals.filterValues { it == peak }.keys.sorted())
+}
+
 internal fun streetDestinationCamera(
     month: YearMonth, days: Map<Int, List<CityFloor>>, target: Int,
 ): StreetCamera {
@@ -34,10 +46,13 @@ internal fun streetDestinationCamera(
 @Composable
 internal fun StreetDestination(
     month: YearMonth, days: Map<Int, List<CityFloor>>, camera: StreetCamera, day: Int,
-    onCancel: () -> Unit, onGo: (Int) -> Unit,
+    initialTarget: Int = day, onCancel: () -> Unit, onGo: (Int) -> Unit,
 ) {
     // Previewing a destination must not change the date or transaction under inspection.
-    var target by remember(month, day) { mutableIntStateOf(day) }
+    var target by remember(month, day, initialTarget) {
+        mutableIntStateOf(initialTarget.takeIf { month.isValidDay(it) } ?: day)
+    }
+    val peak = remember(month, days) { streetPeak(month, days) }
     val records = days[target].orEmpty()
     val points = remember(month, days, camera, target) {
         StreetJourney(month, camera, streetDestinationCamera(month, days, target)).points
@@ -67,6 +82,23 @@ internal fun StreetDestination(
                         style = MaterialTheme.typography.labelMedium)
                 }
                 StreetAtlas(month, days, camera, day, target, points, { target = it }, Modifier.fillMaxWidth())
+                if (peak != null) {
+                    val next = peak.next(target)
+                    val label = if (peak.dates.size > 1) "并列最高" else "单日最高"
+                    Surface(
+                        onClick = { target = next },
+                        modifier = Modifier.fillMaxWidth().testTag("street-peak"),
+                        shape = RoundedCornerShape(14.dp), color = accent.copy(alpha = .1f),
+                        contentColor = accent,
+                    ) {
+                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("$label · ${next}日", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                            Text("¥${AmountExpression.format(peak.amountCents)}", style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                }
                 Column(Modifier.fillMaxWidth().testTag("street-preview")
                     .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
                     .padding(horizontal = 6.dp)) {

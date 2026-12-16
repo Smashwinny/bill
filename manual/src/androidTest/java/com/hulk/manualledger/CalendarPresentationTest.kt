@@ -109,6 +109,13 @@ class CalendarPresentationTest {
         view.performTouchInput { swipe(center, center + Offset(240f, -100f), 500) }
         captureStreet("turn")
         val turned = pose()
+        view.performTouchInput { longClick(Offset(width * .78f, height * .47f)) }
+        compose.waitUntil(4000) { compose.onAllNodesWithTag("street-preview").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("street-preview").assertTextContains("2月21日")
+        compose.runOnIdle { assertEquals(14, date) }
+        captureStreet("direct")
+        compose.onNodeWithTag("street-cancel-map").performClick()
+        assertEquals(turned, pose())
         view.performTouchInput { click(Offset(width * .78f, height * .47f)) }
         compose.waitUntil(4000) { date != 14 }
         compose.runOnIdle { assertEquals(21, date) }
