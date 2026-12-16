@@ -128,7 +128,17 @@ class CalendarPresentationTest {
         try {
             compose.onNodeWithTag("street-tour").performClick()
             compose.mainClock.advanceTimeBy(2600)
+            compose.onNodeWithTag("street-summary").assertDoesNotExist()
+            captureStreet("cinema")
+            view.performTouchInput { click(center) }
+            compose.mainClock.advanceTimeBy(500)
+            compose.onNodeWithText("继续").assertIsDisplayed()
+            compose.onNodeWithTag("street-light").performClick()
+            compose.mainClock.advanceTimeBy(850)
             compose.onNodeWithTag("street-tour").performClick()
+            compose.mainClock.advanceTimeBy(1500)
+            captureStreet("daylight")
+            compose.onNodeWithTag("street-pause").performClick()
             compose.mainClock.advanceTimeByFrame()
         } finally {
             compose.mainClock.autoAdvance = true

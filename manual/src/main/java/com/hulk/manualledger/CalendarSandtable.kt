@@ -145,7 +145,8 @@ internal fun CalendarSandtable(
 
     val today = LocalDate.now().takeIf { YearMonth.from(it) == month }?.dayOfMonth
     val activeDay = selectedDay ?: today
-    val scene = remember(month, days, activeDay) { buildCityScene(month, days, activeDay) }
+    val monthScene = remember(month, days) { buildCityScene(month, days, null) }
+    val scene = remember(monthScene, activeDay) { monthScene.withSelection(activeDay) }
     val maxDayEntry = remember(days) { days.maxByOrNull { (_, floors) -> floors.sumOf { it.amountCents } } }
     val maxDailyCents = maxDayEntry?.value?.sumOf { it.amountCents } ?: 0L
 
@@ -231,7 +232,7 @@ internal fun CalendarSandtable(
     }
 
     if (walking) {
-        CityWalk(month, days, scene, activeDay ?: 1, categoryNodes,
+        CityWalk(month, days, monthScene, activeDay ?: 1, categoryNodes,
             onSelect = { onDay(month.atDay(it)) }, onDismiss = { walking = false })
     } else if (fullscreen) {
         FullscreenCityDialog(

@@ -7,6 +7,7 @@ import kotlin.math.*
 
 internal enum class CityFaceKind {
     GROUND,
+    SIDEWALK,
     SHADOW,
     BUILDING,
     CORNICE,
@@ -21,16 +22,26 @@ internal data class CityFace(
     val layer: CityLayer? = null,
 )
 
+internal class CitySelection(val center: ScenePoint, val faces: List<CityFace>)
+
 internal data class CityScene(
     val ground: List<CityFace>,
     val shadows: List<CityFace>,
     val buildings: List<CityFace>,
-)
+    val selections: Map<Int, CitySelection> = emptyMap(),
+) {
+    /** Apply to the unselected month. Only the overview needs a new list of ground faces. */
+    fun withSelection(day: Int?): CityScene {
+        val selection = day?.let(selections::get) ?: return this
+        return copy(ground = ground + selection.faces)
+    }
+}
 
 /** Geometry stays in calendar coordinates: roads, gardens, shadows and landmarks rotate as one scene. */
 internal fun buildCityScene(month: YearMonth, days: Map<Int, List<CityFloor>>, today: Int?): CityScene {
     val weeks = (month.atDay(1).dayOfWeek.value - 1 + month.lengthOfMonth() + 6) / 7
     val ground = mutableListOf<CityFace>()
+    val selections = mutableMapOf<Int, CitySelection>()
     val shadows = mutableListOf<CityFace>()
     val buildings = mutableListOf<CityFace>()
 
@@ -124,24 +135,21 @@ internal fun buildCityScene(month: YearMonth, days: Map<Int, List<CityFloor>>, t
         val x = slot % 7 - 3f
         val y = slot / 7 - (weeks - 1) / 2f
         val floors = if (day != null) days[day].orEmpty() else emptyList()
-        val isSelected = day != null && day == today
 
-        plane(ground, x - .44f, y - .44f, x + .44f, y + .44f, .014f, sidewalk, day, CityFaceKind.GROUND)
-        val plotColor = when {
-            isSelected -> selectedPlot
-            floors.isNotEmpty() -> courtyard
-            else -> courtyardEmpty
-        }
+        plane(ground, x - .44f, y - .44f, x + .44f, y + .44f, .014f, sidewalk, day, CityFaceKind.SIDEWALK)
+        val plotColor = if (floors.isNotEmpty()) courtyard else courtyardEmpty
         plane(ground, x - .39f, y - .39f, x + .39f, y + .38f, CityCalendarModel.GROUND_Z, plotColor, day, CityFaceKind.GROUND)
 
-        if (isSelected) {
+        if (day != null) {
+            val overlay = mutableListOf(ground.last().copy(color = selectedPlot))
             // Crisp architectural selection border frame on the tile plane.
             val ringZ = CityCalendarModel.GROUND_Z + 0.004f
             val rColor = Color(0xFFD08C3E)
-            plane(ground, x - .42f, y - .42f, x + .42f, y - .38f, ringZ, rColor, day, CityFaceKind.SELECTED_RING)
-            plane(ground, x - .42f, y + .37f, x + .42f, y + .41f, ringZ, rColor, day, CityFaceKind.SELECTED_RING)
-            plane(ground, x - .42f, y - .38f, x - .38f, y + .37f, ringZ, rColor, day, CityFaceKind.SELECTED_RING)
-            plane(ground, x + .38f, y - .38f, x + .42f, y + .37f, ringZ, rColor, day, CityFaceKind.SELECTED_RING)
+            plane(overlay, x - .42f, y - .42f, x + .42f, y - .38f, ringZ, rColor, day, CityFaceKind.SELECTED_RING)
+            plane(overlay, x - .42f, y + .37f, x + .42f, y + .41f, ringZ, rColor, day, CityFaceKind.SELECTED_RING)
+            plane(overlay, x - .42f, y - .38f, x - .38f, y + .37f, ringZ, rColor, day, CityFaceKind.SELECTED_RING)
+            plane(overlay, x + .38f, y - .38f, x + .42f, y + .37f, ringZ, rColor, day, CityFaceKind.SELECTED_RING)
+            selections[day] = CitySelection(ScenePoint(x, y), overlay)
         }
 
         if (day == null || floors.isEmpty()) return@repeat
@@ -196,7 +204,7 @@ internal fun buildCityScene(month: YearMonth, days: Map<Int, List<CityFloor>>, t
             }
         }
     }
-    return CityScene(ground, shadows, buildings)
+    return CityScene(ground, shadows, buildings, selections).withSelection(today)
 }
 
 private fun convexOutline(points: List<ScenePoint>): List<ScenePoint> {

@@ -11,11 +11,11 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.*
 
-/** Immutable mesh, uploaded once per calendar selection. Depth testing keeps close facades solid. */
+/** Pack the month and small per-day overlays once. Only the selected range is drawn. */
 internal class StreetMesh(val scene: CityScene) {
-    val selected = scene.ground.firstOrNull { it.kind == CityFaceKind.SELECTED_RING }?.corners?.first()
-        ?.let { ScenePoint(it.x + .42f, it.y + .42f) } ?: ScenePoint(-20f, -20f)
-    val rowOffset = scene.ground.first { it.corners.first().z == .014f }.corners.first().y + .44f
+    private val tiles = scene.ground.filter { it.kind == CityFaceKind.SIDEWALK }
+    val rowOffset = tiles.first().corners.first().y + .44f
+    private val overlays = mutableMapOf<Int, IntRange>()
     private val data: FloatBuffer
     private val groundEnd: Int
     private val shadowEnd: Int
@@ -74,7 +74,7 @@ internal class StreetMesh(val scene: CityScene) {
         val curb = Color(0xFFBBAE99)
         val paving = Color(0xFFD8C9AE)
         val paint = Color(0xFFF7EACF)
-        for (tile in scene.ground.filter { it.corners.first().z == .014f }) {
+        for (tile in tiles) {
             val p = tile.corners.first()
             val x = p.x; val y = p.y
             tile.day?.let { number(it, x + .68f, y + .69f) }
@@ -114,18 +114,24 @@ internal class StreetMesh(val scene: CityScene) {
         shadowEnd = count / 7
         scene.buildings.forEach(::face)
         end = count / 7
+        scene.selections.forEach { (day, selection) ->
+            val first = count / 7
+            selection.faces.forEach(::face)
+            overlays[day] = first until (count / 7)
+        }
         data = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         data.put(floats, 0, count)
         data.rewind()
     }
 
-    fun draw() {
+    fun draw(day: Int) {
         data.position(0)
         glVertexAttribPointer(0, 3, GL_FLOAT, false, 28, data)
         data.position(3)
         glVertexAttribPointer(1, 4, GL_FLOAT, false, 28, data)
         glEnableVertexAttribArray(0); glEnableVertexAttribArray(1)
         glDrawArrays(GL_TRIANGLES, 0, groundEnd)
+        overlays[day]?.let { glDrawArrays(GL_TRIANGLES, it.first, it.last - it.first + 1) }
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         glDepthMask(false)
@@ -146,7 +152,7 @@ internal class StreetPickGate {
 
 internal class StreetFrame(
     val mesh: StreetMesh, val camera: StreetCamera,
-    val dusk: Float = 0f, val highlighted: CityLayer? = null,
+    val dusk: Float = 0f, val highlighted: CityLayer? = null, val day: Int = 0,
 )
 
 /** Freeze the matrix at draw time so a moving camera cannot redirect a queued tap. */
@@ -238,10 +244,11 @@ internal class StreetRenderer(initial: StreetMesh, start: StreetCamera) : GLSurf
         glUniform1f(glGetUniformLocation(city,"night"), dusk)
         glUniform3f(glGetUniformLocation(city,"eye"), c.x,c.y,c.eye)
         val frame = snapshot.mesh
-        glUniform3f(glGetUniformLocation(city,"plot"), frame.selected.x, frame.selected.y, frame.rowOffset)
+        val selected = frame.scene.selections[snapshot.day]?.center
+        glUniform3f(glGetUniformLocation(city,"plot"), selected?.x ?: -20f, selected?.y ?: -20f, frame.rowOffset)
         val layer = snapshot.highlighted
         glUniform2f(glGetUniformLocation(city,"band"), layer?.bottom ?: -1f, layer?.top ?: -1f)
-        frame.draw()
+        frame.draw(snapshot.day)
         drawn = StreetPickFrame(frame.scene, vp)
     }
 }
@@ -269,23 +276,33 @@ void main(){
     vec3 horizon=mix(vec3(1.,.785,.565),vec3(.43,.36,.57),night);
     vec3 high=mix(vec3(.14,.42,.65),vec3(.018,.039,.125),night);
     vec3 col=mix(horizon,high,smoothstep(0.,.78,h));
-    vec3 sun=normalize(vec3(.86,-.46,.18+night*.21));
+    vec3 sun=normalize(vec3(.99,-.10,.31+night*.19));
     float dist=length(ray-sun);
-    col+=vec3(1.,.53,.18)*exp(-dist*5.)*(.58-.43*night);
-    col=mix(col,mix(vec3(1.,.97,.78),vec3(.87,.92,1.),night),1.-smoothstep(.053,.058,dist));
-    vec2 cloud=ray.xy*vec2(2.4,3.1)+vec2(.5,5.)*h;
-    float vapor=noise(cloud)*.62+noise(cloud*2.4)*.26+noise(cloud*5.)*.12;
-    col=mix(col,mix(vec3(1.,.9,.77),vec3(.57,.48,.66),night),
-        smoothstep(.49,.79,vapor)*.32*smoothstep(.08,.29,h));
+    // Sample cloud sheets in world space, independent of the screen orientation.
+    vec2 cloud=ray.xy*vec2(2.5,4.6)/(.35+max(h,0.));
+    float vapor=noise(cloud)*.56+noise(cloud*2.4)*.29+noise(cloud*6.5)*.15;
+    float coverage=smoothstep(.45,.77,vapor)*smoothstep(.07,.33,h);
+    vec3 halo=mix(vec3(1.,.51,.15),vec3(.28,.54,1.),night);
+    col+=halo*exp(-dist*4.5)*mix(.8,.39,night);
+    vec2 axis=vec2(dot(ray.xy,vec2(-sun.y,sun.x)),h-sun.z);
+    vec2 spoke=axis/max(.001,length(axis));
+    float shafts=noise(spoke*10.)*.74+noise(spoke*24.)*.26;
+    col+=halo*smoothstep(.44,.76,shafts)*exp(-dist*2.5)*(.25-.1*night)*smoothstep(.04,.2,h);
+    float disc=1.-smoothstep(.048,.052,dist);
+    col=mix(col,mix(vec3(1.,.98,.81),vec3(.86,.94,1.),night),disc);
+    vec3 cloudTint=mix(vec3(1.,.82,.69),vec3(.37,.36,.64),night);
+    col=mix(col,cloudTint+halo*exp(-dist*5.)*.42,coverage*.49);
     vec2 star=ray.xy/(1.+max(h,0.))*155.;
     float shine=hash(floor(star));
     col+=night*smoothstep(.24,.68,h)*step(.965,shine)*(1.-smoothstep(.012,.136,length(fract(star)-.5)))*.7;
 
     for(int i=0;i<3;i++){
         float j=float(i);
-        float ridge=.012+(.155-j*.045)*(.4+.45*noise(ray.xy*5.+j*19.)+.15*noise(ray.xy*21.+j));
+        float ridge=.009+(.205-j*.055)*(.4+.45*noise(ray.xy*5.+j*19.)+.15*noise(ray.xy*21.+j));
         col=mix(col,mix(vec3(.62,.57,.62),vec3(.19,.32,.42),j*.33)*(1.-night*.52),
             (1.-smoothstep(ridge-.002,ridge+.002,h))*.87);
+        float haze=exp(-abs(h-ridge)*42.)*(1.-j*.35);
+        col+=mix(vec3(.14,.094,.053),vec3(.032,.07,.119),night)*haze;
     }
     if(h<0.){
         vec2 water=ray.xy/(-h+.001);
