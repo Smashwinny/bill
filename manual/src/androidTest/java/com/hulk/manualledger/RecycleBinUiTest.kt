@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import androidx.compose.ui.test.onNodeWithTag
 import org.junit.Test
 
 class RecycleBinUiTest {
@@ -27,14 +28,17 @@ class RecycleBinUiTest {
                 FlowPage(listOf(row), emptyList(), {}, {}, {}, { deleted++ }, emptyList(), {}, {}, { _, _ -> }, { _, _ -> })
             } }
         }
+        compose.onNodeWithTag("flow-more-ui-trash").performClick()
         compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("取消").performClick()
         compose.runOnIdle { assertEquals(0, deleted) }
+        compose.onNodeWithTag("flow-more-ui-trash").performClick()
         compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("继续确认").performClick()
         compose.onNodeWithText("再次确认移入回收站").assertIsDisplayed()
         compose.onNodeWithText("取消").performClick()
         compose.runOnIdle { assertEquals(0, deleted) }
+        compose.onNodeWithTag("flow-more-ui-trash").performClick()
         compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("继续确认").performClick()
         compose.runOnIdle { assertEquals(0, deleted) }

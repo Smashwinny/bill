@@ -26,6 +26,7 @@ class CategoryLocationUiTest {
         } }
         val current = compose.onNodeWithTag("category-option-breakfast")
         current.assertIsDisplayed().assertIsSelected()
+        compose.captureDaily("category")
         compose.onNodeWithTag("category-option-other").assertDoesNotExist()
         compose.onNodeWithTag("category-up").performClick()
         compose.onNodeWithText("第 2 级分类").assertIsDisplayed()

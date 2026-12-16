@@ -121,7 +121,9 @@ internal fun DateScopeBar(month: YearMonth, day: LocalDate?, allDates: Boolean,
     Column {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { if (day != null) onDay(day.minusDays(1)) else onMonth(month.minusMonths(1)) },
+            if (allDates) TextButton(onClick = { onMonth(month) }, modifier = Modifier.testTag("return-to-month")) {
+                Text("‹ 返回${month.year}年${month.monthValue}月")
+            } else TextButton(onClick = { if (day != null) onDay(day.minusDays(1)) else onMonth(month.minusMonths(1)) },
                 modifier = Modifier.testTag("previous-period")) { Text(if (day != null) "‹ 前一天" else "‹ 上月") }
             TextButton(onClick = {
                 DatePickerDialog(context, { _, year, zeroMonth, d -> onDay(LocalDate.of(year, zeroMonth + 1, d)) },
@@ -129,7 +131,7 @@ internal fun DateScopeBar(month: YearMonth, day: LocalDate?, allDates: Boolean,
             }, modifier = Modifier.testTag("pick-history-date")) {
                 Text(if (allDates) "全部日期 ▾" else day?.toString() ?: "${month.year} 年 ${month.monthValue} 月 ▾", fontWeight = FontWeight.Bold)
             }
-            TextButton(onClick = { if (day != null) onDay(day.plusDays(1)) else onMonth(month.plusMonths(1)) },
+            if (!allDates) TextButton(onClick = { if (day != null) onDay(day.plusDays(1)) else onMonth(month.plusMonths(1)) },
                 modifier = Modifier.testTag("next-period")) { Text(if (day != null) "后一天 ›" else "下月 ›") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

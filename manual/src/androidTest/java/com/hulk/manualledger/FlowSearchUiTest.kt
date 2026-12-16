@@ -49,6 +49,7 @@ class FlowSearchUiTest {
         compose.onNodeWithTag("flow-type-EXPENSE").performClick()
         compose.onNodeWithTag("flow-search").performTextReplacement("地铁")
         compose.onNodeWithTag("flow-search-all").performClick()
+        compose.captureDaily("scope")
         compose.onNodeWithTag("flow-search").assertTextContains("地铁")
         compose.onNodeWithTag("flow-type-EXPENSE").assertIsSelected()
         compose.onNodeWithText("车票样本").assertExists()

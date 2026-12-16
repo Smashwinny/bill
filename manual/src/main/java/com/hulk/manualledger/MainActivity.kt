@@ -493,6 +493,7 @@ internal fun ManualLedgerScreen(
         }
     }
     var account by androidx.compose.runtime.remember { mutableStateOf("现金") }
+    var targetAccount by remember { mutableStateOf("") }
     var note by androidx.compose.runtime.remember { mutableStateOf("") }
     var occurredAtMs by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
     var month by androidx.compose.runtime.remember { mutableStateOf(YearMonth.now()) }
@@ -599,6 +600,8 @@ internal fun ManualLedgerScreen(
                 onAmount = { amount = it.take(120) },
                 onCategory = { categoryId = it },
                 onAccount = { account = it.take(40) },
+                targetAccount = targetAccount,
+                onTargetAccount = { targetAccount = it.take(40) },
                 onNote = { note = it.take(200) },
                 onOccurredAt = { occurredAtMs = it },
                 onSave = {
@@ -610,10 +613,12 @@ internal fun ManualLedgerScreen(
                         category = category,
                         categoryId = categoryId,
                         account = account,
+                        targetAccount = targetAccount.trim().takeIf { type == ManualTransactionType.TRANSFER },
                         occurredAtMs = occurredAtMs,
                         note = note,
                     ))
                     amount = ""
+                    targetAccount = ""
                     note = ""
                     openDay(Instant.ofEpochMilli(occurredAtMs).atZone(ZoneId.systemDefault()).toLocalDate())
                     occurredAtMs = System.currentTimeMillis()
@@ -867,6 +872,30 @@ private fun EmptyHint(text: String) {
     }
 }
 
+private fun validTransferAccounts(source: String, target: String): Boolean =
+    source.isNotBlank() && target.isNotBlank() && source.trim() != target.trim()
+
+@Composable
+private fun TransferTarget(
+    account: String, target: String, onChange: (String) -> Unit, allowMissing: Boolean = false,
+) {
+    val same = target.isNotBlank() && target.trim() == account.trim()
+    val help = when {
+        same -> "转入和转出账户不能相同"
+        target.isBlank() && allowMissing -> "原流水未记录转入账户"
+        target.isBlank() -> "请输入转入账户"
+        else -> null
+    }
+    OutlinedTextField(
+        value = target, onValueChange = { onChange(it.take(40)) },
+        label = { Text("转入账户") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("transfer-target"),
+        shape = RoundedCornerShape(14.dp),
+        isError = same,
+        supportingText = if (help == null) null else ({ Text(help) }),
+    )
+}
+
 @Composable
 internal fun RecordPage(
     type: ManualTransactionType,
@@ -887,6 +916,8 @@ internal fun RecordPage(
     currencyEntry: CurrencyEntryState = rememberCurrencyEntry(amount, "CNY"),
     onCurrency: (String) -> Unit = {},
     recentRows: List<ManualTransactionEntity> = emptyList(),
+    targetAccount: String = "",
+    onTargetAccount: (String) -> Unit = {},
 ) {
     var choosingCategory by remember { mutableStateOf(false) }
     if (choosingCategory) LeafCategoryDialog(type, categoryNodes, selectedCategoryId,
@@ -972,9 +1003,9 @@ internal fun RecordPage(
                     OutlinedTextField(
                         account,
                         onAccount,
-                        label = { Text("账户") },
+                        label = { Text(if (type == ManualTransactionType.TRANSFER) "转出账户" else "账户") },
                         leadingIcon = { Icon(LedgerIcons.Wallet, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).testTag("entry-account"),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                     )
@@ -989,6 +1020,9 @@ internal fun RecordPage(
                                 label = { Text(acct, style = MaterialTheme.typography.labelMedium) },
                             )
                         }
+                    }
+                    if (type == ManualTransactionType.TRANSFER) {
+                        TransferTarget(account, targetAccount, onTargetAccount)
                     }
 
                     Row(
@@ -1022,7 +1056,8 @@ internal fun RecordPage(
             }
             Button(
                 onClick = onSave,
-                enabled = currencyEntry.result.isSuccess && category.isNotBlank() && account.isNotBlank(),
+                enabled = currencyEntry.result.isSuccess && category.isNotBlank() && account.isNotBlank() &&
+                    (type != ManualTransactionType.TRANSFER || validTransferAccounts(account, targetAccount)),
                 modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 50.dp),
                 shape = RoundedCornerShape(16.dp),
             ) { Text("保存到本机", fontWeight = FontWeight.Bold) }
@@ -1055,6 +1090,7 @@ internal fun FlowPage(
     onRevealDate: (LocalDate) -> Unit = {},
     onSearchAll: (() -> Unit)? = null,
 ) {
+    val flowCategories = remember(categoryNodes) { FlowCategories(categoryNodes) }
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf<ManualTransactionType?>(null) }
     var showingTrash by remember { mutableStateOf(false) }
@@ -1063,7 +1099,7 @@ internal fun FlowPage(
     pendingDelete?.let { row ->
         TwoStepDeleteDialog(
             title = "移入回收站？",
-            detail = "${row.category} · ${money(row.amountCents)}\n${row.account} · ${formatTime(row.occurredAtMs)}\n移入后不再计入统计，可在回收站恢复。",
+            detail = "${flowCategories.path(row)} · ${money(row.amountCents)}\n${row.account} · ${formatTime(row.occurredAtMs)}\n移入后不再计入统计，可在回收站恢复。",
             finalTitle = "再次确认移入回收站",
             finalAction = "确认移入回收站",
             onDismiss = { pendingDelete = null },
@@ -1071,9 +1107,14 @@ internal fun FlowPage(
         )
     }
     pendingPurge?.let { ids ->
+        val summary = ids.singleOrNull()?.let { id ->
+            trashRows.firstOrNull { it.id == id }?.let { row ->
+                "${flowCategories.path(row)} · ${money(row.amountCents)}\n${row.account} · ${formatTime(row.occurredAtMs)}\n"
+            }
+        }.orEmpty()
         TwoStepDeleteDialog(
             title = if (ids.size == 1) "彻底删除这条流水？" else "清空回收站？",
-            detail = "将永久删除这 ${ids.size} 条流水，无法恢复。回收站不会自动清空。",
+            detail = summary + "将永久删除这 ${ids.size} 条流水，无法恢复。回收站不会自动清空。",
             finalTitle = "最后确认：永久删除 ${ids.size} 条流水",
             finalAction = "永久删除，无法恢复",
             onDismiss = { pendingPurge = null },
@@ -1100,7 +1141,7 @@ internal fun FlowPage(
         else LazyColumn(modifier = Modifier.fillMaxWidth()) {
             items(trashRows, key = { it.id }) { row ->
                 Column {
-                    TransactionRow(row)
+                    TransactionRow(flowCategories.display(row))
                     Row {
                         TextButton(onClick = { onRestore(row.id) }) { Text("恢复这条流水") }
                         TextButton(onClick = { pendingPurge = listOf(row.id) }) {
@@ -1118,12 +1159,12 @@ internal fun FlowPage(
     var editing by androidx.compose.runtime.remember { mutableStateOf<ManualTransactionEntity?>(null) }
     var changingCategory by androidx.compose.runtime.remember { mutableStateOf<ManualTransactionEntity?>(null) }
     val datedRows = remember(rows, filterMonth, filterDay) { LedgerBrowsing.filter(rows, filterMonth, filterDay) }
-    val visibleRows = remember(datedRows, categoryNodes, typeFilter, query) {
-        searchFlows(datedRows, categoryNodes, typeFilter, query)
+    val visibleRows = remember(datedRows, flowCategories, typeFilter, query) {
+        searchFlows(datedRows, flowCategories, typeFilter, query)
     }
     editing?.let { row ->
         EditTransactionDialog(
-            row = row,
+            row = flowCategories.display(row),
             categoryNodes = categoryNodes,
             onDismiss = { editing = null },
             onSave = { input ->
@@ -1155,48 +1196,20 @@ internal fun FlowPage(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        TextButton(
-            onClick = { showingTrash = true },
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-        ) {
+        TextButton(onClick = { showingTrash = true }) {
             Text("回收站（${trashRows.size}）", style = MaterialTheme.typography.labelMedium)
         }
-    }
-    LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.clickable(onClick = onImport),
-            ) {
-                Text("导入随手记", maxLines = 1, style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-            }
-        }
-        item {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.clickable(onClick = onExport),
-            ) {
-                Text("导出流水与分类", maxLines = 1, style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-            }
-        }
-        item {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.clickable(onClick = onDirectMigration),
-            ) {
-                Text("自动账本", maxLines = 1, style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+        Box {
+            var tools by remember { mutableStateOf(false) }
+            TextButton(onClick = { tools = true }, modifier = Modifier.testTag("flow-tools")) { Text("工具") }
+            androidx.compose.material3.DropdownMenu(expanded = tools, onDismissRequest = { tools = false }) {
+                listOf("导入随手记" to onImport, "导出流水与分类" to onExport, "自动账本" to onDirectMigration)
+                    .forEach { (label, action) ->
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = {
+                            tools = false
+                            action()
+                        })
+                    }
             }
         }
     }
@@ -1236,11 +1249,19 @@ internal fun FlowPage(
     }
     lastChangedId?.let { id ->
         visibleRows.firstOrNull { it.id == id }?.let { row ->
-            Text("已定位流水：${row.category} · ${money(row.amountCents)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            Text("已定位流水：${flowCategories.path(row)} · ${money(row.amountCents)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
         }
     }
-    Text("${visibleRows.size} 笔 · 支出 ${money(visibleRows.filter { it.type == ManualTransactionType.EXPENSE }.sumOf { it.amountCents })} · 收入 ${money(visibleRows.filter { it.type == ManualTransactionType.INCOME }.sumOf { it.amountCents })}",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(vertical = 6.dp))
+    val totals = remember(visibleRows) {
+        visibleRows.groupingBy { it.type }.fold(0L) { sum, row -> sum + row.amountCents }
+    }
+    val summary = if (typeFilter == ManualTransactionType.TRANSFER) {
+        "转账合计 ${money(totals[ManualTransactionType.TRANSFER] ?: 0L)}"
+    } else {
+        "支出 ${money(totals[ManualTransactionType.EXPENSE] ?: 0L)} · 收入 ${money(totals[ManualTransactionType.INCOME] ?: 0L)}"
+    }
+    Text("${visibleRows.size} 笔 · $summary", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(vertical = 6.dp))
     androidx.compose.runtime.LaunchedEffect(filterMonth, filterDay, query, typeFilter) {
         if (visibleRows.isNotEmpty() && visibleRows.none { it.id == lastChangedId }) listState.scrollToItem(0)
     }
@@ -1272,7 +1293,7 @@ internal fun FlowPage(
     } else LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().testTag("flow-list")) {
         items(visibleRows, key = { it.id }) { row ->
             TransactionRow(
-                row,
+                flowCategories.display(row),
                 highlighted = row.id == lastChangedId,
                 onEdit = { editing = row },
                 onChangeCategory = { changingCategory = row },
@@ -1313,65 +1334,80 @@ private fun TransactionRow(
     onDelete: (() -> Unit)? = null,
     highlighted: Boolean = false,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-            .then(if (onEdit != null) Modifier.clickable(onClick = onEdit) else Modifier),
-        colors = CardDefaults.cardColors(containerColor = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
+    val colors = MaterialTheme.colorScheme
+    val leaf = row.category.substringAfterLast(CategoryCatalog.HIERARCHY_SEPARATOR)
+    val transfer = row.type == ManualTransactionType.TRANSFER
+    val account = if (transfer && !row.targetAccount.isNullOrBlank()) {
+        "${row.account} → ${row.targetAccount}"
+    } else row.account
+    val prefix = when (row.type) {
+        ManualTransactionType.EXPENSE -> "−"
+        ManualTransactionType.INCOME -> "+"
+        ManualTransactionType.TRANSFER -> "→ "
+    }
+    var menuOpen by remember(row.id) { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        color = if (highlighted) colors.primaryContainer else colors.surface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            CategoryBadge(row.category)
-            Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(
-                    row.category,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${row.account} · ${formatTime(row.occurredAtMs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                row.originalAmount?.let { original ->
-                    Text("${row.originalCurrency} $original · 汇率 ${row.exchangeRateDate}", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary)
-                }
-                row.note?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (onChangeCategory != null || onDelete != null) Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    onChangeCategory?.let {
-                        Text(
-                            "改分类",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable(onClick = it).padding(vertical = 2.dp),
-                        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f)
+                    .then(if (onEdit != null) Modifier.clickable(onClick = onEdit) else Modifier)
+                    .padding(start = 12.dp, end = if (onChangeCategory == null && onDelete == null) 12.dp else 0.dp,
+                        top = 12.dp, bottom = 12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                CategoryBadge(row.category)
+                Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(leaf, Modifier.weight(1f).padding(end = 6.dp), style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(prefix + money(row.amountCents), style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold, color = when (row.type) {
+                                ManualTransactionType.EXPENSE -> colors.onSurface
+                                ManualTransactionType.INCOME -> colors.primary
+                                ManualTransactionType.TRANSFER -> colors.onSurfaceVariant
+                            })
                     }
-                    onDelete?.let {
-                        Text(
-                            "删除",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.clickable(onClick = it).padding(vertical = 2.dp),
-                        )
+                    if (leaf != row.category) {
+                        Text(row.category, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("$account · ${formatTime(row.occurredAtMs)}", style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant, maxLines = if (transfer) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    row.originalAmount?.let { original ->
+                        val originalText = listOfNotNull(row.originalCurrency, original).joinToString(" ")
+                        val date = row.exchangeRateDate?.takeIf { it.isNotBlank() }
+                        Text(originalText + (date?.let { " · 汇率 $it" } ?: ""),
+                            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                    row.note?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            Text(
-                (if (row.type == ManualTransactionType.EXPENSE) "−" else "+") + money(row.amountCents),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (row.type == ManualTransactionType.EXPENSE) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-            )
+            if (onChangeCategory != null || onDelete != null) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp).testTag("flow-more-${row.id}")) {
+                        Canvas(Modifier.size(24.dp), contentDescription = "更多操作") {
+                            for (i in -1..1) drawCircle(colors.onSurfaceVariant, 1.8.dp.toPx(),
+                                center + Offset(i * 6.dp.toPx(), 0f))
+                        }
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        onChangeCategory?.let { action ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text("改分类") },
+                                onClick = { menuOpen = false; action() })
+                        }
+                        onDelete?.let { action ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text("删除", color = colors.error) },
+                                onClick = { menuOpen = false; action() })
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1390,8 +1426,13 @@ private fun EditTransactionDialog(
     var selectedCategoryId by remember(row.id) { mutableStateOf(row.categoryId) }
     var category by remember(row.id) { mutableStateOf(row.category) }
     var account by androidx.compose.runtime.remember(row.id) { mutableStateOf(row.account) }
+    var targetAccount by remember(row.id) { mutableStateOf(row.targetAccount.orEmpty()) }
     var note by androidx.compose.runtime.remember(row.id) { mutableStateOf(row.note.orEmpty()) }
     var occurredAtMs by androidx.compose.runtime.remember(row.id) { mutableStateOf(row.occurredAtMs) }
+    val allowMissing = row.type == ManualTransactionType.TRANSFER && row.targetAccount.isNullOrBlank() &&
+        row.account == account && row.occurredAtMs == occurredAtMs && row.categoryId == selectedCategoryId &&
+        row.category == category && currencyEntry.currency == (row.originalCurrency ?: "CNY") &&
+        amount == (row.originalAmount ?: AmountExpression.format(row.amountCents))
     var choosingType by androidx.compose.runtime.remember(row.id) { mutableStateOf(false) }
     var choosingCategory by androidx.compose.runtime.remember(row.id) { mutableStateOf(false) }
     if (choosingType) AlertDialog(
@@ -1450,7 +1491,12 @@ private fun EditTransactionDialog(
                         Text("$category  ›", fontWeight = FontWeight.SemiBold)
                     }
                 }
-                OutlinedTextField(account, { account = it.take(40) }, label = { Text("账户") }, singleLine = true)
+                OutlinedTextField(account, { account = it.take(40) },
+                    label = { Text(if (type == ManualTransactionType.TRANSFER) "转出账户" else "账户") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("edit-account"))
+                if (type == ManualTransactionType.TRANSFER) {
+                    TransferTarget(account, targetAccount, { targetAccount = it }, allowMissing)
+                }
                 TransactionDateButton(occurredAtMs) { occurredAtMs = it }
                 OutlinedTextField(note, { note = it.take(200) }, label = { Text("备注") })
               }
@@ -1458,7 +1504,9 @@ private fun EditTransactionDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = currencyEntry.result.isSuccess && category.isNotBlank() && account.isNotBlank(),
+                enabled = currencyEntry.result.isSuccess && category.isNotBlank() && account.isNotBlank() &&
+                    (type != ManualTransactionType.TRANSFER || validTransferAccounts(account, targetAccount) ||
+                        (allowMissing && targetAccount.isBlank())),
                 onClick = {
                     onSave(NewManualTransaction(
                         type = type,
@@ -1468,6 +1516,7 @@ private fun EditTransactionDialog(
                         category = category,
                         categoryId = selectedCategoryId,
                         account = account,
+                        targetAccount = targetAccount.trim().takeIf { type == ManualTransactionType.TRANSFER && it.isNotEmpty() },
                         occurredAtMs = occurredAtMs,
                         note = note,
                     ))

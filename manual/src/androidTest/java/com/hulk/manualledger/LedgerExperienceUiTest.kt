@@ -38,6 +38,7 @@ class LedgerExperienceUiTest {
                 recentRows = recent)
         } }
         compose.onNodeWithTag("recent-category-breakfast").assertIsSelected()
+        compose.captureDaily("recent")
         compose.onNodeWithText("饮食 › 外食").assertExists()
         compose.onNodeWithText("购物").assertExists()
         compose.onNodeWithTag("recent-category-other-breakfast").performClick()

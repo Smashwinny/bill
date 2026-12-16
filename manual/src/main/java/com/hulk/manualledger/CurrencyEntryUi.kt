@@ -106,6 +106,8 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                     Icon(Icons.Rounded.Calculate, if (showOperators) "收起计算器" else "展开计算器")
                 }
             },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             singleLine = true, textStyle = MaterialTheme.typography.headlineLarge,
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),

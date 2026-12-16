@@ -27,6 +27,7 @@ class CategoryUiTest {
             } }
         }
         compose.onNodeWithText("搜索分类、账户、备注或金额").performTextInput("饮食")
+        compose.onNodeWithTag("flow-more-bill").performClick()
         compose.onNodeWithText("改分类").performClick()
         compose.onNodeWithText("搜索完整分类路径").performTextInput("购物")
         compose.onNodeWithTag("category-option-b").performScrollTo().performClick()

@@ -25,6 +25,17 @@ import java.time.YearMonth
 import java.time.ZoneId
 
 /** Synthetic UI only: callbacks do not save and preferences have a dedicated test namespace. */
+internal fun androidx.compose.ui.test.junit4.ComposeContentTestRule.captureDaily(name: String) {
+    waitForIdle()
+    android.os.SystemClock.sleep(550)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    File(context.cacheDir, "polish-$name.png").outputStream().use {
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        bitmap.recycle()
+    }
+}
+
 class VisualPolishTest {
     @get:Rule val compose = createComposeRule()
     private val month = YearMonth.now()
@@ -47,12 +58,7 @@ class VisualPolishTest {
                     note = null, createdAtMs = index.toLong(), updatedAtMs = 1)
             }
         }
-    private fun capture(name: String) {
-        compose.waitForIdle()
-        File(context.cacheDir, "polish-$name.png").outputStream().use {
-            InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
-    }
+    private fun capture(name: String) = compose.captureDaily(name)
     @Test fun frequencyCardUsesCountsInsteadOfAmountsAndCanExpand() {
         val frequency = LedgerBrowsing.expenseFrequency(rows(), month, { it.category })
         compose.setContent { LedgerTheme { Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -109,8 +115,15 @@ class VisualPolishTest {
         compose.onNodeWithText("= ¥7.00").assertIsDisplayed()
         capture("expression")
         compose.onNodeWithTag("amount-calculator").performClick()
+        compose.onNodeWithTag("amount-expression").performImeAction()
+        android.os.SystemClock.sleep(400)
         compose.onNodeWithContentDescription("流水", useUnmergedTree = true).performClick()
         capture("flow")
+        compose.onAllNodesWithContentDescription("更多操作", useUnmergedTree = true)[0].performTouchInput { click() }
+        compose.onNodeWithText("删除").assertIsDisplayed()
+        capture("actions")
+        compose.onNodeWithText("改分类").performClick()
+        compose.onNodeWithText("取消").performClick()
         compose.onNodeWithContentDescription("分析", useUnmergedTree = true).performClick()
         capture("analysis")
         compose.runOnIdle { fontScale = 1.3f }
