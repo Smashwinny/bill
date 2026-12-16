@@ -137,7 +137,7 @@ class CalendarPresentationTest {
         captureStreet("tour")
         compose.onNodeWithTag("street-next").performClick()
         compose.onNodeWithTag("street-date", useUnmergedTree = true).assertTextEquals("已选 · 2月15日")
-        compose.onNodeWithText("无支出").assertIsDisplayed()
+        compose.onNodeWithText("最近支出 · 14日").assertIsDisplayed()
         captureStreet("empty")
         compose.onNodeWithTag("street-exit").performClick()
         compose.runOnIdle { assertEquals(15, date) }
@@ -148,6 +148,30 @@ class CalendarPresentationTest {
         compose.onNodeWithTag("fullscreen-city-dialog").assertIsDisplayed()
         compose.onNodeWithTag("exit-fullscreen-sandtable").performClick()
         compose.runOnIdle { assertEquals(14, date) }
+    }
+
+    @Test fun sparseShortcutAndThinExpenseSelection() {
+        val records = listOf(CityFloor("large", "住房", 500000), CityFloor("a", "购物", 1),
+            CityFloor("b", "购物", 1)) + List(6) { CityFloor("c$it", "长分类名称$it", 100) }
+        var date by androidx.compose.runtime.mutableStateOf(12)
+        compose.setContent { LedgerTheme {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.3f)
+            ) {
+                CalendarSandtable(YearMonth.of(2026, 2), mapOf(2 to records, 22 to records),
+                    { date = it.dayOfMonth }, date)
+            }
+        } }
+        compose.onNodeWithTag("enter-street").performClick()
+        compose.onNodeWithTag("street-summary").performClick()
+        compose.runOnIdle { assertEquals(2, date) }
+        compose.onNodeWithTag("street-legend-overflow").performClick()
+        compose.onNodeWithTag("street-floor-b").performScrollTo().performClick()
+        compose.onNodeWithTag("street-transaction").assertIsDisplayed()
+        captureStreet("small")
+        compose.onNodeWithTag("street-next").performClick()
+        compose.onNodeWithTag("street-transaction").assertDoesNotExist()
     }
 
     @Test fun emptyAndSparseMonthsKeepPlotsAndSelectedAmountsHonest() {

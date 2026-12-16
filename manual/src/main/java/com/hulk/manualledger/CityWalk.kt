@@ -14,8 +14,6 @@ import androidx.compose.foundation.lazy.items
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MyLocation
@@ -64,6 +62,11 @@ internal fun CityWalk(
     }
     val mesh = remember(scene) { StreetMesh(scene) }
     val renderer = remember { StreetRenderer(mesh, start) }
+    val picks = remember { StreetPickGate() }
+    fun invalidatePick() = picks.invalidate()
+    DisposableEffect(scene, day, surfaceView) {
+        onDispose { invalidatePick() }
+    }
     var touring by remember { mutableStateOf(false) }
     var cruising by remember { mutableStateOf<StreetCamera?>(null) }
     LaunchedEffect(touring, focus) {
@@ -81,6 +84,7 @@ internal fun CityWalk(
         }
     }
     fun stopTour() {
+        invalidatePick()
         slide = false
         cruising?.let { camera = it }
         cruising = null
@@ -96,7 +100,7 @@ internal fun CityWalk(
     val light by animateFloatAsState(if (night) 1f else 0f, tween(650), label = "sunset")
     val glass = Color(0xD3192938)
     val accent = Color(0xFFFFDCA1)
-    Dialog(onDismissRequest = { if (details) details = false else onDismiss() }, properties = DialogProperties(
+    Dialog(onDismissRequest = { invalidatePick(); if (details) details = false else onDismiss() }, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
     )) {
         Box(Modifier.fillMaxSize().background(Color(0xFF253C50)).testTag("city-walk")) {
@@ -112,10 +116,10 @@ internal fun CityWalk(
                 },
                 modifier = Modifier.fillMaxSize(),
                 update = { surface ->
-                    renderer.mesh = mesh
-                    renderer.camera = (cruising ?: camera.copy(x = travel.value)).arriving(descent.value)
-                    renderer.dusk = light
-                    renderer.highlighted = layer
+                    renderer.input = StreetFrame(
+                        mesh, (cruising ?: camera.copy(x = travel.value)).arriving(descent.value),
+                        light, layer,
+                    )
                     surface.requestRender()
                 },
             )
@@ -128,12 +132,15 @@ internal fun CityWalk(
                     detectTapGestures { point ->
                         stopTour()
                         val surface = surfaceView ?: return@detectTapGestures
+                        val frame = renderer.drawn ?: return@detectTapGestures
+                        if (frame.scene !== mesh.scene) return@detectTapGestures
+                        val ticket = picks.begin()
                         val u = point.x / size.width
                         val v = point.y / size.height
                         surface.queueEvent {
-                            val hit = renderer.pick(u, v, scene)
+                            val hit = frame.pick(u, v)
                             surface.post {
-                                if (surface.isAttachedToWindow) {
+                                if (surface.isAttachedToWindow && surfaceView === surface && picks.isCurrent(ticket)) {
                                     picked = if (picked == hit) null else hit
                                     hit?.let { latestSelect(it.day) }
                                 }
@@ -151,9 +158,10 @@ internal fun CityWalk(
                 Brush.verticalGradient(listOf(Color(0x6614283A), Color.Transparent))))
             Row(Modifier.statusBarsPadding().padding(14.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                StreetAction("返回", "street-exit", action = onDismiss)
+                StreetAction("返回", "street-exit", action = { invalidatePick(); onDismiss() })
                 StreetAction(if (touring) "暂停" else "漫游", "street-tour") {
                     if (touring) stopTour() else {
+                        invalidatePick()
                         slide = false
                         picked = null
                         cruising = null
@@ -164,6 +172,13 @@ internal fun CityWalk(
             }
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                fun selectDate(target: Int) {
+                    stopTour()
+                    picked = null
+                    focusDay = target
+                    onSelect(target)
+                }
+                val nearby = remember(days, day) { nearestExpenseDay(days, day) }
                 if (layer != null) Surface(
                     modifier = Modifier.align(Alignment.CenterHorizontally).testTag("street-transaction").clickable { stopTour(); details = true },
                     shape = RoundedCornerShape(16.dp), color = glass, contentColor = Color.White,
@@ -185,37 +200,47 @@ internal fun CityWalk(
                     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
-                            TextButton({ stopTour(); picked = null; focusDay = day - 1; onSelect(day - 1) }, enabled = day > 1, modifier = Modifier.testTag("street-prev"),
+                            TextButton({ selectDate(day - 1) }, enabled = day > 1, modifier = Modifier.testTag("street-prev"),
                                 colors = ButtonDefaults.textButtonColors(contentColor = accent, disabledContentColor = Color.White.copy(.3f))) { Text("前一天") }
-                            Column(Modifier.weight(1f).testTag("street-summary").clickable(enabled = records.isNotEmpty()) {
-                                stopTour()
-                                details = true
+                            Column(Modifier.weight(1f).heightIn(min = 48.dp).testTag("street-summary").clickable(
+                                enabled = records.isNotEmpty() || nearby != null,
+                                onClickLabel = if (nearby != null) "前往${nearby}日" else "查看支出明细",
+                            ) {
+                                if (nearby != null) selectDate(nearby) else {
+                                    stopTour()
+                                    details = true
+                                }
                             }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("已选 · ${month.monthValue}月${day}日", style = MaterialTheme.typography.labelMedium,
                                     color = Color(0xFFDCE6EF), modifier = Modifier.testTag("street-date"))
                                 Text(if (records.isEmpty()) "无支出" else "¥${AmountExpression.format(records.sumOf { it.amountCents })}",
-                                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            }
-                            TextButton({ stopTour(); picked = null; focusDay = day + 1; onSelect(day + 1) }, enabled = day < month.lengthOfMonth(), modifier = Modifier.testTag("street-next"),
-                                colors = ButtonDefaults.textButtonColors(contentColor = accent, disabledContentColor = Color.White.copy(.3f))) { Text("后一天") }
-                        }
-                        if (records.isNotEmpty()) Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            records.groupBy { it.category }.entries.sortedByDescending { it.value.size }.forEach { (name, group) ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Box(Modifier.size(9.dp).background(ledgerCategoryColor(name), CircleShape))
-                                    Text("$name ¥${AmountExpression.format(group.sumOf { it.amountCents })}", style = MaterialTheme.typography.labelMedium)
+                                    style = if (nearby == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold)
+                                if (nearby != null) {
+                                    Text("最近支出 · ${nearby}日", style = MaterialTheme.typography.labelMedium, color = accent)
                                 }
                             }
+                            TextButton({ selectDate(day + 1) }, enabled = day < month.lengthOfMonth(), modifier = Modifier.testTag("street-next"),
+                                colors = ButtonDefaults.textButtonColors(contentColor = accent, disabledContentColor = Color.White.copy(.3f))) { Text("后一天") }
+                        }
+                        if (records.isNotEmpty()) StreetLegend(records, layer?.floor?.category) {
+                            stopTour()
+                            details = true
                         }
                     }
                 }
             }
             if (details) {
                 StreetDetails(month, day, records, categoryNodes, layer?.floor?.transactionId,
+                    onPick = { id ->
+                        streetTransaction(day, records, maximum, id)?.let { hit ->
+                            stopTour()
+                            focusDay = day
+                            camera = start
+                            picked = hit
+                            details = false
+                        }
+                    },
                     onClose = { details = false })
             }
         }
@@ -242,7 +267,7 @@ private fun StreetIcon(label: String, image: ImageVector, tag: String, enabled: 
 @Composable
 private fun BoxScope.StreetDetails(
     month: YearMonth, day: Int, floors: List<CityFloor>, categories: List<LedgerCategoryEntity>,
-    highlighted: String?, onClose: () -> Unit,
+    highlighted: String?, onPick: (String) -> Unit, onClose: () -> Unit,
 ) {
     val clock = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(.32f)).clickable(onClick = onClose))
@@ -265,8 +290,11 @@ private fun BoxScope.StreetDetails(
                 items(floors, key = { it.transactionId }) { floor ->
                     val row = floor.record
                     val path = row?.let { CategoryTree.path(it.categoryId, categories).ifBlank { it.category } } ?: floor.category
-                    val selected = highlighted == floor.transactionId
-                    Surface(color = Color.White.copy(if (selected) .16f else .055f),
+                    val isSelected = highlighted == floor.transactionId
+                    Surface(color = Color.White.copy(if (isSelected) .16f else .055f),
+                        modifier = Modifier.testTag("street-floor-${floor.transactionId}")
+                            .semantics { selected = isSelected }
+                            .clickable(onClickLabel = "定位楼层") { onPick(floor.transactionId) },
                         contentColor = Color.White, shape = RoundedCornerShape(14.dp)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -12,7 +12,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.*
 
 /** Immutable mesh, uploaded once per calendar selection. Depth testing keeps close facades solid. */
-internal class StreetMesh(scene: CityScene) {
+internal class StreetMesh(val scene: CityScene) {
     val selected = scene.ground.firstOrNull { it.kind == CityFaceKind.SELECTED_RING }?.corners?.first()
         ?.let { ScenePoint(it.x + .42f, it.y + .42f) } ?: ScenePoint(-20f, -20f)
     val rowOffset = scene.ground.first { it.corners.first().z == .014f }.corners.first().y + .44f
@@ -136,23 +136,25 @@ internal class StreetMesh(scene: CityScene) {
     }
 }
 
-internal class StreetRenderer(initial: StreetMesh, start: StreetCamera) : GLSurfaceView.Renderer {
-    @Volatile var mesh = initial
-    @Volatile var camera = start
-    @Volatile var dusk = 0f
-    @Volatile var highlighted: CityLayer? = null
-    private var sky = 0
-    private var city = 0
-    private var aspect = 1f
-    private val view = FloatArray(16)
-    private val projection = FloatArray(16)
-    private val vp = FloatArray(16)
-    private val inverse = FloatArray(16)
-    private val screen = ByteBuffer.allocateDirect(24).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        .apply { put(floatArrayOf(-1f,-1f, 3f,-1f, -1f,3f)); rewind() }
+/** Only the UI thread issues and consumes tickets. */
+internal class StreetPickGate {
+    private var generation = 0L
+    fun invalidate() { generation++ }
+    fun begin(): Long = ++generation
+    fun isCurrent(ticket: Long) = ticket == generation
+}
 
-    /** Unproject a screen point and intersect the actual triangles, nearest hit first. */
-    fun pick(u: Float, v: Float, scene: CityScene): StreetHit? {
+internal class StreetFrame(
+    val mesh: StreetMesh, val camera: StreetCamera,
+    val dusk: Float = 0f, val highlighted: CityLayer? = null,
+)
+
+/** Freeze the matrix at draw time so a moving camera cannot redirect a queued tap. */
+internal class StreetPickFrame(val scene: CityScene, matrix: FloatArray) {
+    private val vp = matrix.copyOf()
+
+    fun pick(u: Float, v: Float): StreetHit? {
+        val inverse = FloatArray(16)
         if (!Matrix.invertM(inverse, 0, vp, 0)) return null
         fun at(z: Float): ScenePoint {
             val p = FloatArray(4)
@@ -161,6 +163,20 @@ internal class StreetRenderer(initial: StreetMesh, start: StreetCamera) : GLSurf
         }
         return streetHit(at(-1f), at(1f), scene)
     }
+}
+
+internal class StreetRenderer(initial: StreetMesh, start: StreetCamera) : GLSurfaceView.Renderer {
+    @Volatile var input = StreetFrame(initial, start)
+    @Volatile var drawn: StreetPickFrame? = null
+        private set
+    private var sky = 0
+    private var city = 0
+    private var aspect = 1f
+    private val view = FloatArray(16)
+    private val projection = FloatArray(16)
+    private val vp = FloatArray(16)
+    private val screen = ByteBuffer.allocateDirect(24).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        .apply { put(floatArrayOf(-1f,-1f, 3f,-1f, -1f,3f)); rewind() }
 
     private fun program(vertex: String, fragment: String): Int {
         val program = glCreateProgram()
@@ -183,18 +199,22 @@ internal class StreetRenderer(initial: StreetMesh, start: StreetCamera) : GLSurf
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        drawn = null
         sky = program(SKY_VERTEX, SKY_FRAGMENT)
         city = program(CITY_VERTEX, CITY_FRAGMENT)
         glDepthFunc(GL_LEQUAL)
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        drawn = null
         aspect = width.toFloat() / height.coerceAtLeast(1)
         glViewport(0, 0, width, height)
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val c = camera
+        val snapshot = input
+        val c = snapshot.camera
+        val dusk = snapshot.dusk
         val yaw = c.heading * PI.toFloat() / 180f
         val pitch = c.elevation * PI.toFloat() / 180f
         val fov = if (aspect < 1f) min(116f, c.fov / sqrt(aspect)) else c.fov
@@ -217,11 +237,12 @@ internal class StreetRenderer(initial: StreetMesh, start: StreetCamera) : GLSurf
         glUniformMatrix4fv(glGetUniformLocation(city,"vp"), 1, false, vp, 0)
         glUniform1f(glGetUniformLocation(city,"night"), dusk)
         glUniform3f(glGetUniformLocation(city,"eye"), c.x,c.y,c.eye)
-        val frame = mesh
+        val frame = snapshot.mesh
         glUniform3f(glGetUniformLocation(city,"plot"), frame.selected.x, frame.selected.y, frame.rowOffset)
-        val layer = highlighted
+        val layer = snapshot.highlighted
         glUniform2f(glGetUniformLocation(city,"band"), layer?.bottom ?: -1f, layer?.top ?: -1f)
         frame.draw()
+        drawn = StreetPickFrame(frame.scene, vp)
     }
 }
 
@@ -311,6 +332,21 @@ void main(){
         float grain=fract(sin(dot(floor(world.xy*850.),vec2(12.9898,78.233)))*43758.5453);
         c+=.024*(grain-.5);
         c*=mix(vec3(1.),vec3(.23,.29,.44),night);
+        // Intersect the reflected sight line with the lamp plane. Rough paving
+        // spreads each reflection along the viewing direction after dusk.
+        if(night>.001 && world.z<.016 && d<3.5){
+            vec2 slope=(world.xy-eye.xy)/max(.04,eye.z-world.z);
+            vec2 reflected=lampDelta+slope*(.177-world.z);
+            reflected=fract(reflected+.5)-.5;
+            vec2 axis=slope/max(.001,length(slope));
+            float along=dot(axis,reflected);
+            float across=dot(vec2(-axis.y,axis.x),reflected);
+            float streak=exp(-abs(across)*40.-abs(along)*8.);
+            float wet=.43+.57*grain;
+            c+=vec3(1.,.61,.29)*night*wet*streak*(1.-smoothstep(.6,3.5,d))*.87;
+            float sheen=pow(1.-clamp((eye.z-world.z)/d,0.,1.),3.);
+            c+=night*vec3(.085,.12,.24)*wet*sheen;
+        }
         if(world.z>.004 && world.z<.009) c+=vec3(.19,.13,.06)*night;
         c+=vec3(1.,.54,.17)*exp(-lampDistance*12.)*(.18+.8*night);
         c+=selected*vec3(.43,.23,.04)*night*exp(-length(cell)*2.);
