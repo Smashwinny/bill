@@ -192,12 +192,39 @@ class CalendarPresentationTest {
             assertEquals(stopped, pose())
             compose.onNodeWithText("继续").assertIsDisplayed()
             captureStreet("stopped")
+            compose.onNodeWithTag("street-map").performClick()
+            compose.mainClock.advanceTimeBy(200)
+            compose.onNodeWithTag("street-plot-22").performClick()
+            compose.mainClock.advanceTimeBy(200)
+            captureStreet("map")
+            compose.runOnIdle { assertEquals(10, selected) }
+            compose.onNodeWithTag("street-go").performClick()
+            compose.mainClock.advanceTimeBy(1350)
+            captureStreet("guide")
+            compose.onNodeWithTag("street-cancel-trip").performClick()
+            compose.mainClock.advanceTimeBy(400)
+            assertEquals(stopped, pose())
+            compose.runOnIdle { assertEquals(10, selected) }
+            compose.onNodeWithTag("street-map").performClick()
+            compose.mainClock.advanceTimeBy(200)
+            compose.onNodeWithTag("street-plot-22").performClick()
+            compose.mainClock.advanceTimeBy(200)
+            compose.onNodeWithTag("street-go").performClick()
+            compose.mainClock.advanceTimeBy(11000)
+            compose.runOnIdle { assertEquals(22, selected) }
+            compose.onNodeWithTag("street-tour").performClick()
+            compose.mainClock.advanceTimeBy(550)
+            compose.onNodeWithText("返回漫游路线").assertIsDisplayed()
+            captureStreet("return")
+            compose.mainClock.advanceTimeBy(11000)
+            compose.onNodeWithTag("street-pause").performClick()
+            compose.mainClock.advanceTimeBy(400)
             compose.onNodeWithTag("street-reset").performClick()
         } finally {
             compose.mainClock.autoAdvance = true
         }
-        assertEquals(original, pose())
-        compose.runOnIdle { assertEquals(10, selected) }
+        assertNotEquals(original, pose())
+        compose.runOnIdle { assertEquals(22, selected) }
     }
 
     @Test fun sparseShortcutAndThinExpenseSelection() {

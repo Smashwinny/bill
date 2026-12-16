@@ -73,16 +73,16 @@ internal fun streetHit(origin: ScenePoint, far: ScenePoint, scene: CityScene): S
 }
 
 /** Follow the grid through occupied rows. Each turn is made at a crossing, never through a lot. */
-internal class StreetRoute(origin: StreetCamera, month: YearMonth, occupied: Set<Int>) {
+internal class StreetRoute(origin: StreetCamera, month: YearMonth, occupied: Set<Int>) : StreetPath {
     private data class Leg(val from: StreetCamera, val to: StreetCamera, val start: Float, val duration: Float)
     private val legs = mutableListOf<Leg>()
-    var duration = 0f
+    override var duration = 0f
         private set
 
     init {
         var pose = origin
         fun leg(next: StreetCamera, seconds: Float) {
-            if (seconds <= .001f) return
+            if (seconds <= 0f) return
             legs += Leg(pose, next, duration, seconds)
             duration += seconds
             pose = next
@@ -102,7 +102,7 @@ internal class StreetRoute(origin: StreetCamera, month: YearMonth, occupied: Set
         if (origin.x > 2.45f) east = false
         if (origin.x < -2.45f) east = true
         // A paused north-south leg resumes along its intersection column.
-        if (abs(origin.y - current) > .001f) {
+        if (origin.y != current) {
             turn(if (current > pose.y) 90f else -90f)
             leg(pose.copy(y = current), abs(pose.y-current) / .42f)
         }
@@ -119,7 +119,7 @@ internal class StreetRoute(origin: StreetCamera, month: YearMonth, occupied: Set
         turn(if (east) -12f else -168f)
     }
 
-    fun at(seconds: Float): StreetCamera {
+    override fun at(seconds: Float): StreetCamera {
         val leg = legs.firstOrNull { seconds < it.start + it.duration } ?: return legs.last().to
         val t = ((seconds - leg.start) / leg.duration).coerceIn(0f,1f)
         val smooth = t * t * (3f - 2f * t)

@@ -1,7 +1,7 @@
 package com.hulk.manualledger
 
 /** A pause preserves the route and elapsed time but drops the frame clock anchor. */
-internal class StreetPlayback(private val route: StreetRoute) {
+internal class StreetPlayback(private val route: StreetPath) {
     private var elapsedNanos = 0L
     private var previousFrame: Long? = null
     private val seconds get() = elapsedNanos / 1_000_000_000f

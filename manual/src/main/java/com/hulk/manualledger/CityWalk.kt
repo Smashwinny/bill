@@ -69,6 +69,13 @@ internal fun CityWalk(
     var touring by remember(month, days) { mutableStateOf(false) }
     var cruising by remember(month, days) { mutableStateOf<StreetCamera?>(null) }
     var playback by remember(month, days) { mutableStateOf<StreetPlayback?>(null) }
+    var atlas by remember(month, days) { mutableStateOf(false) }
+    var trip by remember(month, days) { mutableStateOf<StreetTrip?>(null) }
+    var resumePoint by remember(month, days) { mutableStateOf<StreetCamera?>(null) }
+    fun cancelTrip() {
+        trip?.let { camera = it.origin }
+        trip = null
+    }
     val grid = remember(month) { StreetGrid(month) }
     var stick by remember(month, days) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var look by remember(month, days) { mutableStateOf(StreetLook()) }
@@ -76,7 +83,10 @@ internal fun CityWalk(
     fun pauseTour() {
         invalidatePick()
         slide = false
-        cruising?.let { camera = look.apply(it) }
+        cruising?.let {
+            camera = look.apply(it)
+            resumePoint = camera
+        }
         cruising = null
         playback?.pause()
         touring = false
@@ -85,6 +95,7 @@ internal fun CityWalk(
         pauseTour()
         stick = androidx.compose.ui.geometry.Offset.Zero
         playback = null
+        resumePoint = null
         look = StreetLook()
     }
     LaunchedEffect(touring, playback) {
@@ -111,6 +122,26 @@ internal fun CityWalk(
     val canSlide = kotlin.math.abs(roadY - kotlin.math.round(roadY)) < .001f
     var details by remember(day) { mutableStateOf(false) }
     var picked by remember(days) { mutableStateOf<StreetHit?>(null) }
+    LaunchedEffect(trip) {
+        val current = trip ?: return@LaunchedEffect
+        while (trip === current) {
+            val now = withFrameNanos { it }
+            if (trip !== current) break
+            camera = current.clock.frame(now)
+            if (current.clock.finished) {
+                trip = null
+                camera = current.destination
+                val target = current.targetDay
+                if (target == null) {
+                    touring = true
+                } else {
+                    picked = null
+                    focusDay = target
+                    latestSelect(target)
+                }
+            }
+        }
+    }
     val layer = picked?.takeIf { it.day == day }?.layer
     var night by remember { mutableStateOf(false) }
     val light by animateFloatAsState(if (night) 1f else 0f, tween(650), label = "sunset")
@@ -118,7 +149,12 @@ internal fun CityWalk(
     val accent = Color(0xFFFFDCA1)
     CityDialog(onDismissRequest = {
         invalidatePick()
-        if (details) details = false else onDismiss()
+        when {
+            atlas -> atlas = false
+            trip != null -> cancelTrip()
+            details -> details = false
+            else -> onDismiss()
+        }
     }) {
         Box(Modifier.fillMaxSize().background(Color(0xFF253C50)).testTag("city-walk")) {
             AndroidView(
@@ -147,6 +183,7 @@ internal fun CityWalk(
                 }
                 .pointerInput(scene, focus, day) {
                     detectTapGestures { point ->
+                        if (trip != null || walking) return@detectTapGestures
                         if (touring) {
                             pauseTour()
                             return@detectTapGestures
@@ -172,16 +209,17 @@ internal fun CityWalk(
                 .pointerInput(start, focus, days) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         invalidatePick()
+                        if (trip != null) return@detectTransformGestures
                         val yaw = -pan.x * 105f / size.width
                         val pitch = pan.y * 115f / size.height
                         if (touring) look = look.look(yaw, pitch, zoom)
                         else camera = camera.look(yaw, pitch, zoom)
                     }
                 })
-            val controls by animateFloatAsState(if (touring || walking) 0f else 1f, tween(290), label = "street-controls")
-            if (controls > 0f) Box(Modifier.fillMaxWidth().height(150.dp).alpha(controls).background(
+            val controls by animateFloatAsState(if (touring || walking || trip != null) 0f else 1f, tween(290), label = "street-controls")
+            if (controls > 0f && trip == null) Box(Modifier.fillMaxWidth().height(150.dp).alpha(controls).background(
                 Brush.verticalGradient(listOf(Color(0x6614283A), Color.Transparent))))
-            if (controls > 0f) Row(Modifier.alpha(controls).statusBarsPadding().padding(14.dp).fillMaxWidth(),
+            if (controls > 0f && trip == null) Row(Modifier.alpha(controls).statusBarsPadding().padding(14.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 StreetAction("返回", "street-exit", action = { invalidatePick(); onDismiss() })
                 StreetAction(if (touring) "暂停" else if (playback != null) "继续" else "漫游", "street-tour") {
@@ -191,12 +229,14 @@ internal fun CityWalk(
                         picked = null
                         stick = androidx.compose.ui.geometry.Offset.Zero
                         if (playback == null) playback = StreetPlayback(StreetRoute(camera, month, days.keys))
-                        touring = true
+                        val resume = resumePoint
+                        if (resume != null && resume != camera) trip = StreetTrip(month, camera, resume, null)
+                        else touring = true
                     }
                 }
                 StreetAction(if (night) "日落" else "夜景", "street-light") { night = !night }
             }
-            if (controls > 0f) Column(Modifier.align(Alignment.BottomCenter).alpha(controls).navigationBarsPadding().padding(16.dp),
+            if (controls > 0f && trip == null) Column(Modifier.align(Alignment.BottomCenter).alpha(controls).navigationBarsPadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 fun selectDate(target: Int) {
                     stopTour()
@@ -256,7 +296,7 @@ internal fun CityWalk(
                     }
                 }
             }
-            if (!details) StreetStick(
+            if (!details && !atlas && trip == null) StreetStick(
                 Modifier.align(Alignment.BottomStart).navigationBarsPadding()
                     .padding(start = 20.dp, bottom = 145.dp)
             ) { forward, right ->
@@ -265,6 +305,30 @@ internal fun CityWalk(
                     picked = null
                 }
                 stick = androidx.compose.ui.geometry.Offset(right, forward)
+            }
+            if (!touring && !details && !atlas) StreetMap(
+                month, days, visible, day,
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 16.dp),
+            ) {
+                if (trip == null) {
+                    pauseTour()
+                    stick = androidx.compose.ui.geometry.Offset.Zero
+                    atlas = true
+                }
+            }
+            trip?.let { active ->
+                Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(26.dp)
+                    .background(glass, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(active.targetDay?.let { "前往 ${it} 日" } ?: "返回漫游路线", color = Color.White)
+                    TextButton(onClick = ::cancelTrip, modifier = Modifier.testTag("street-cancel-trip")) {
+                        Text("取消", color = accent)
+                    }
+                }
+            }
+            if (atlas) StreetDestination(month, days, camera, day, onCancel = { atlas = false }) { target ->
+                atlas = false
+                trip = StreetTrip(month, camera, streetDestinationCamera(month, days, target), target)
             }
             StreetImmersion(touring || walking, surfaceView) {
                 stick = androidx.compose.ui.geometry.Offset.Zero
