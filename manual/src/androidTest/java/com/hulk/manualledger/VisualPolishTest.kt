@@ -84,6 +84,7 @@ class VisualPolishTest {
         compose.onNodeWithText("全部 6 类图例").performScrollTo().performClick()
         compose.onNodeWithTag("calendar-legend-健康").performScrollTo().assertIsDisplayed()
     }
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun bothSkinsAndMainPagesHaveDeviceVisualEvidence() {
         context.getSharedPreferences("manual_exchange_rates", Context.MODE_PRIVATE).edit()
             .putLong("attempted", System.currentTimeMillis()).commit()
@@ -110,8 +111,13 @@ class VisualPolishTest {
         compose.onNodeWithContentDescription("记一笔", useUnmergedTree = true).performClick()
         compose.onNodeWithTag("amount-expression").assertIsDisplayed()
         capture("record")
-        compose.onNodeWithTag("amount-expression").performTextReplacement("3+4")
+        compose.onNodeWithTag("amount-expression").performTextInput("34")
+        compose.onNodeWithTag("amount-expression").performTextInputSelection(androidx.compose.ui.text.TextRange(1))
+        compose.onNodeWithTag("amount-keyboard").performClick()
+        compose.onNodeWithText("数字键盘").assertIsDisplayed()
+        compose.onNodeWithTag("amount-keyboard").performClick()
         compose.onNodeWithTag("amount-calculator").performClick()
+        compose.onNodeWithText("+").performClick()
         compose.onNodeWithText("= ¥7.00").assertIsDisplayed()
         capture("expression")
         compose.onNodeWithTag("amount-calculator").performClick()

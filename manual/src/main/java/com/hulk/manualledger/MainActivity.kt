@@ -245,14 +245,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun save(input: NewManualTransaction) {
-        message = "正在保存到本地…"
+        message = "正在保存…"
         executor.execute {
             runCatching { repository.add(input) }
                 .onSuccess { inserted ->
                     if (inserted && input.categoryId != null) getSharedPreferences("manual_entry", MODE_PRIVATE)
                         .edit().putString("category_${input.type.name}", input.categoryId).apply()
                     ManualSyncScheduler.syncNow(this)
-                    refresh("已保存到本地；同步将在网络可用时后台进行")
+                    refresh(if (inserted) "已保存到本机" else "未新增流水")
                 }
                 .onFailure { runOnUiThread { message = it.message ?: "保存失败" } }
         }
@@ -294,7 +294,7 @@ class MainActivity : ComponentActivity() {
     private fun delete(id: String) {
         executor.execute {
             runCatching { repository.delete(id) }
-                .onSuccess { ManualSyncScheduler.syncNow(this); refresh("已移入回收站，可随时恢复；变更会在联网后同步") }
+                .onSuccess { ManualSyncScheduler.syncNow(this); refresh("已移入回收站，可恢复") }
                 .onFailure { runOnUiThread { message = "删除失败：${it.message}" } }
         }
     }
@@ -1061,13 +1061,6 @@ internal fun RecordPage(
                 modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 50.dp),
                 shape = RoundedCornerShape(16.dp),
             ) { Text("保存到本机", fontWeight = FontWeight.Bold) }
-            Text(
-                "离线也能保存，网络恢复后自动同步",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp),
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }

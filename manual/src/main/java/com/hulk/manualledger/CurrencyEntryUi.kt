@@ -18,6 +18,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -54,6 +58,22 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                          onCurrency: (String) -> Unit = {}) {
     var choosingCurrency by remember { mutableStateOf(false) }
     var showOperators by remember { mutableStateOf(false) }
+    var textMode by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    var editing by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = if (editing.text == value) editing else TextFieldValue(value, TextRange(value.length))
+    SideEffect { if (editing != field) editing = field }
+    LaunchedEffect(value.isEmpty()) {
+        if (value.isEmpty()) {
+            textMode = false
+            showOperators = false
+        }
+    }
+    fun update(next: TextFieldValue) {
+        if (next.text.length > 120) return
+        editing = next
+        if (next.text != value) onValue(next.text)
+    }
     val booked = entry.result.getOrNull()
     val exactCny = booked != null && booked.originalCurrency == "CNY" &&
         entry.expression.trim().toBigDecimalOrNull()?.compareTo(java.math.BigDecimal.valueOf(booked.cnyCents, 2)) == 0
@@ -89,6 +109,10 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { textMode = !textMode }, modifier = Modifier.testTag("amount-keyboard")) {
+                Text(if (textMode) "数字键盘" else "文字键盘", style = MaterialTheme.typography.labelMedium)
+            }
             if (value.isNotBlank()) {
                 TextButton(
                     onClick = { onValue("") },
@@ -99,7 +123,7 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                 }
             }
         }
-        TextField(value, { onValue(it.take(120)) }, label = { Text("金额") }, placeholder = { Text("0.00") },
+        TextField(field, { update(it) }, label = { Text("金额") }, placeholder = { Text("0.00") },
             trailingIcon = {
                 IconToggleButton(checked = showOperators, onCheckedChange = { showOperators = it },
                     modifier = Modifier.testTag("amount-calculator")) {
@@ -107,7 +131,9 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                 }
             },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = if (textMode) KeyboardType.Text else KeyboardType.Decimal,
                 imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focus.clearFocus() }),
             singleLine = true, textStyle = MaterialTheme.typography.headlineLarge,
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
@@ -129,7 +155,11 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .75f),
-                    modifier = Modifier.clickable { onValue((value + op).take(120)) },
+                    modifier = Modifier.clickable {
+                        val start = field.selection.min
+                        update(TextFieldValue(value.replaceRange(start, field.selection.max, op),
+                            TextRange(start + op.length)))
+                    },
                 ) {
                     Text(
                         label,
