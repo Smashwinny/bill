@@ -3,11 +3,7 @@ package com.hulk.manualledger
 import android.graphics.Paint
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -76,7 +72,7 @@ internal class CalendarProjection(
 ) {
     private val yawRadians = Math.toRadians(yaw.toDouble())
     private val pitchRadians = Math.toRadians(pitch.toDouble())
-    private val scale = min(width / 11.8f, height / 10.6f) * zoom * baseScaleBoost
+    private val scale = min(width / 9.7f, height / 9.8f) * zoom * baseScaleBoost
 
     fun project(p: ScenePoint): ProjectedPoint {
         val x = p.x * cos(yawRadians) - p.y * sin(yawRadians)
@@ -140,10 +136,12 @@ internal fun CalendarSandtable(
     days: Map<Int, List<CityFloor>>,
     onDay: (LocalDate) -> Unit,
     selectedDay: Int? = null,
+    categoryNodes: List<LedgerCategoryEntity> = emptyList(),
 ) {
     var cameraState by remember { mutableStateOf(SandtableCameraState()) }
     var animateCamera by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
+    var walking by remember(month) { mutableStateOf(false) }
 
     val today = LocalDate.now().takeIf { YearMonth.from(it) == month }?.dayOfMonth
     val activeDay = selectedDay ?: today
@@ -156,18 +154,6 @@ internal fun CalendarSandtable(
     LaunchedEffect(month) {
         growth.animateTo(1f, animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing))
     }
-
-    // Subtle breathing window warmth & selected-day beacon shimmer.
-    val shimmerTransition = rememberInfiniteTransition(label = "city-shimmer")
-    val shimmer by shimmerTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "window-shimmer",
-    )
 
     fun applyPreset(preset: CityCameraPreset) {
         animateCamera = true
@@ -197,22 +183,16 @@ internal fun CalendarSandtable(
             cameraState = cameraState,
             animateCamera = animateCamera,
             growth = growth.value,
-            shimmer = shimmer,
-            canvasHeight = 360.dp,
+            canvasHeight = 312.dp,
             isFullscreen = false,
             onCameraGesture = { updated ->
                 animateCamera = false
                 cameraState = updated
             },
-            onDoubleTap = {
-                applyPreset(
-                    if (cameraState.preset == CityCameraPreset.PANORAMA) CityCameraPreset.ISOMETRIC
-                    else CityCameraPreset.PANORAMA,
-                )
-            },
             onSelectDay = onDay,
             onReset = ::resetCamera,
             onToggleFullscreen = { fullscreen = true },
+            onWalk = { walking = true },
         )
 
         // Compact camera preset & zoom bar outside the canvas so it never obscures tiles or buildings.
@@ -250,7 +230,10 @@ internal fun CalendarSandtable(
         }
     }
 
-    if (fullscreen) {
+    if (walking) {
+        CityWalk(month, days, scene, activeDay ?: 1, categoryNodes,
+            onSelect = { onDay(month.atDay(it)) }, onDismiss = { walking = false })
+    } else if (fullscreen) {
         FullscreenCityDialog(
             month = month,
             days = days,
@@ -260,7 +243,6 @@ internal fun CalendarSandtable(
             cameraState = cameraState,
             animateCamera = animateCamera,
             growth = growth.value,
-            shimmer = shimmer,
             onCameraGesture = { updated ->
                 animateCamera = false
                 cameraState = updated
@@ -270,6 +252,7 @@ internal fun CalendarSandtable(
             onReset = ::resetCamera,
             onSelectDay = onDay,
             onDismiss = { fullscreen = false },
+            onWalk = { walking = true },
         )
     }
 }
@@ -333,20 +316,18 @@ private fun SandtableCanvasSurface(
     cameraState: SandtableCameraState,
     animateCamera: Boolean,
     growth: Float,
-    shimmer: Float,
     canvasHeight: Dp?,
     isFullscreen: Boolean,
     onCameraGesture: (SandtableCameraState) -> Unit,
-    onDoubleTap: () -> Unit,
     onSelectDay: (LocalDate) -> Unit,
     onReset: () -> Unit,
     onToggleFullscreen: () -> Unit,
+    onWalk: () -> Unit = {},
 ) {
     val hitFaces = remember { java.util.concurrent.atomic.AtomicReference<List<Pair<List<ProjectedPoint>, Int>>>(emptyList()) }
     val latestOnDay by rememberUpdatedState(onSelectDay)
     val latestCamera by rememberUpdatedState(cameraState)
     val latestOnGesture by rememberUpdatedState(onCameraGesture)
-    val latestOnDoubleTap by rememberUpdatedState(onDoubleTap)
 
     val displayYaw by animateFloatAsState(
         targetValue = cameraState.yaw,
@@ -390,7 +371,7 @@ private fun SandtableCanvasSurface(
             .clip(RoundedCornerShape(if (isFullscreen) 0.dp else 18.dp))
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFFEAF2EF), Color(0xFFF5F6EE), Color(0xFFDEE7DC)),
+                    listOf(Color(0xFFB8D6DF), Color(0xFFFFE7C7), Color(0xFFAAC8CB)),
                 ),
             ),
     ) {
@@ -419,7 +400,6 @@ private fun SandtableCanvasSurface(
                                 ?.second
                                 ?.let { latestOnDay(month.atDay(it)) }
                         },
-                        onDoubleTap = { latestOnDoubleTap() },
                     )
                 }
                 .pointerInput(month) {
@@ -469,7 +449,7 @@ private fun SandtableCanvasSurface(
                 panX = displayPanX,
                 panY = displayPanY,
                 verticalCenterFraction = if (isFullscreen) 0.48f else 0.58f,
-                baseScaleBoost = if (isFullscreen) 1.38f else 1.0f,
+                baseScaleBoost = if (weeks >= 6) .92f else 1.0f,
             )
 
             // Soft sunlit atmosphere glow in the upper-right sky
@@ -518,7 +498,7 @@ private fun SandtableCanvasSurface(
             // 1. Ground tabletop, streets, plots & animated selection ring
             groundProjected.forEach { (face, points) ->
                 val fill = if (face.kind == CityFaceKind.SELECTED_RING) {
-                    lerp(primary, Color(0xFFE5A446), 0.35f + 0.30f * shimmer).copy(alpha = 0.72f + 0.25f * shimmer)
+                    lerp(primary, Color(0xFFE5A446), 0.55f).copy(alpha = 0.95f)
                 } else {
                     face.color
                 }
@@ -526,13 +506,18 @@ private fun SandtableCanvasSurface(
             }
 
             // 2. Soft cast ground shadows beneath buildings
+            val board = groundProjected.first { (face, _) -> face.corners.all { it.z == 0f } }.second
+            drawContext.canvas.save()
+            drawContext.canvas.clipPath(path(board))
             shadowsProjected.forEach { (face, points) ->
                 drawPath(path(points), face.color.copy(alpha = face.color.alpha * growth))
             }
 
+            drawContext.canvas.restore()
+
             // 3. Date numbers printed crisply on the tile plane below the buildings
             val labels = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 78f
+                textSize = 87f
                 isFakeBoldText = true
                 textAlign = Paint.Align.CENTER
             }
@@ -558,18 +543,10 @@ private fun SandtableCanvasSurface(
                 }
             }
 
-            // 4. Buildings with architectural shading, glowing windows, and crisp ink edge strokes
-            val edgeStrokeWidth = 0.75.dp.toPx()
             buildingsProjected.forEach { (face, points) ->
-                val p = path(points)
-                val fillColor = when (face.kind) {
-                    CityFaceKind.WINDOW -> lerp(face.color, Color(0xFFFFF5CE), 0.14f * shimmer)
-                    else -> face.color
-                }
-                drawPath(p, fillColor)
-                face.stroke?.let { strokeColor ->
-                    drawPath(p, strokeColor, style = Stroke(width = edgeStrokeWidth))
-                }
+                val outline = path(points)
+                drawPath(outline, face.color)
+                drawPath(outline, face.color, style = Stroke(width = .65f))
             }
 
             // 5. Floating selection beacon above the selected day so it is always easy to spot
@@ -578,9 +555,8 @@ private fun SandtableCanvasSurface(
                 val dayHeight = if (maxDailyCents > 0L) {
                     CityCalendarModel.height(selectedTotal.toDouble(), maxDailyCents.toDouble()) * growth
                 } else 0f
-                val bob = 0.05f * shimmer
                 val beaconBase = camera.project(
-                    ScenePoint(center.x, center.y - 0.07f, CityCalendarModel.GROUND_Z + dayHeight + 0.16f + bob),
+                    ScenePoint(center.x, center.y - 0.07f, CityCalendarModel.GROUND_Z + dayHeight + 0.16f),
                 )
                 val r = 4.5.dp.toPx()
                 val diamond = Path().apply {
@@ -596,9 +572,9 @@ private fun SandtableCanvasSurface(
 
             // 6. Weekday headers positioned cleanly just outside the front plinth edge (+Y) so tall row-0 towers never overlap them
             labels.textSize = 9.5.sp.toPx()
-            labels.color = Color(0xFF425950).toArgb()
+            labels.color = Color(0xFF243D43).toArgb()
             listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { i, text ->
-                val p = camera.project(ScenePoint(i - 3f, weeks / 2f + .44f, 0f))
+                val p = camera.project(ScenePoint(i - 3f, weeks / 2f + .62f, 0f))
                 drawContext.canvas.nativeCanvas.drawText(text, p.x, p.y, labels)
             }
 
@@ -655,6 +631,13 @@ private fun SandtableCanvasSurface(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
+                        shape = RoundedCornerShape(12.dp), color = Color(0xFF184C48),
+                        modifier = Modifier.testTag("enter-street").clickable(onClick = onWalk),
+                    ) {
+                        Text("街景", style = MaterialTheme.typography.labelMedium, color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                    Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
                         modifier = Modifier
@@ -703,13 +686,13 @@ private fun FullscreenCityDialog(
     cameraState: SandtableCameraState,
     animateCamera: Boolean,
     growth: Float,
-    shimmer: Float,
     onCameraGesture: (SandtableCameraState) -> Unit,
     onApplyPreset: (CityCameraPreset) -> Unit,
     onZoomBy: (Float) -> Unit,
     onReset: () -> Unit,
     onSelectDay: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
+    onWalk: () -> Unit,
 ) {
     val monthTotal = remember(days) { days.values.sumOf { floors -> floors.sumOf { it.amountCents } } }
     val selectedFloors = activeDay?.let { days[it] }.orEmpty()
@@ -745,16 +728,9 @@ private fun FullscreenCityDialog(
                     cameraState = cameraState,
                     animateCamera = animateCamera,
                     growth = growth,
-                    shimmer = shimmer,
-                    canvasHeight = null,
+                            canvasHeight = null,
                     isFullscreen = true,
                     onCameraGesture = onCameraGesture,
-                    onDoubleTap = {
-                        onApplyPreset(
-                            if (cameraState.preset == CityCameraPreset.PANORAMA) CityCameraPreset.ISOMETRIC
-                            else CityCameraPreset.PANORAMA,
-                        )
-                    },
                     onSelectDay = onSelectDay,
                     onReset = onReset,
                     onToggleFullscreen = onDismiss,
@@ -763,7 +739,7 @@ private fun FullscreenCityDialog(
                 // Top floating bar
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
                     border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -778,7 +754,7 @@ private fun FullscreenCityDialog(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "${month.year}年${month.monthValue}月 · 消费天际线",
+                                "${month.year}年${month.monthValue}月",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -788,6 +764,7 @@ private fun FullscreenCityDialog(
                                 color = MaterialTheme.colorScheme.secondary,
                             )
                         }
+                        TextButton(onClick = onWalk, modifier = Modifier.testTag("fullscreen-street")) { Text("街景") }
                         TextButton(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("exit-fullscreen-sandtable"),
@@ -809,7 +786,7 @@ private fun FullscreenCityDialog(
                     // Camera preset & zoom strip (compact pills so all 4 presets + −/+ + 复位 fit without clipping)
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
                         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -865,7 +842,7 @@ private fun FullscreenCityDialog(
                     if (activeDay != null) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
                             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth(),
                         ) {

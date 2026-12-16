@@ -133,7 +133,8 @@ internal fun ledgerCategoryColor(name: String): Color = when {
 
 @Composable
 internal fun SpendingCalendar(month: YearMonth, rows: List<ManualTransactionEntity>,
-                               resolveCategory: (ManualTransactionEntity) -> String, onDay: (LocalDate) -> Unit) {
+                               resolveCategory: (ManualTransactionEntity) -> String,
+                               categoryNodes: List<LedgerCategoryEntity> = emptyList(), onDay: (LocalDate) -> Unit) {
     var perspective by remember { mutableStateOf(true) }
     var fullLegend by remember { mutableStateOf(false) }
     val expenses = rows.filter { it.type == ManualTransactionType.EXPENSE && it.deletedAtMs == null }
@@ -161,7 +162,7 @@ internal fun SpendingCalendar(month: YearMonth, rows: List<ManualTransactionEnti
                     label = { Text(if (perspective) "3D 小城" else "平面") }, modifier = Modifier.testTag("calendar-perspective"))
             }
             if (perspective) {
-                CalendarSandtable(month, cityFloors, { selectedCityDay = it.dayOfMonth }, selectedCityDay)
+                CalendarSandtable(month, cityFloors, { selectedCityDay = it.dayOfMonth }, selectedCityDay, categoryNodes)
             } else {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 listOf("一", "二", "三", "四", "五", "六", "日").forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center,

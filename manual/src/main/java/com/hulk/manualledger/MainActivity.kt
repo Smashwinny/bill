@@ -802,7 +802,7 @@ private fun OverviewPage(
             }
         }
         item {
-            SpendingCalendar(month, rows, resolveCategory, onDay)
+            SpendingCalendar(month, rows, resolveCategory, categoryNodes, onDay)
         }
         if (monthlyBudgetCents > 0) item {
             val used = (expense.toFloat() / monthlyBudgetCents).coerceIn(0f, 1f)

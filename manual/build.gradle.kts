@@ -12,8 +12,8 @@ android {
         applicationId = "com.hulk.manualledger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 29
-        versionName = "0.16.0-amount-city"
+        versionCode = 30
+        versionName = "0.17.0-city-walk"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
