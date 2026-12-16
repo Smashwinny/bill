@@ -1,6 +1,7 @@
 package com.hulk.manualledger
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -26,12 +27,14 @@ internal fun DrawScope.drawIslandCoast(camera: CalendarProjection, weeks: Int) {
 
     // A rounded quay with extra room for the weekday promenade on the south side.
     fun coast(margin: Float, irregularity: Float, z: Float): Path {
+        // Widen the promenade into the existing shallow water, keeping the outer surf fixed.
+        val south = if (margin <= .37f) .47f else .29f
         val path = Path()
         for (corner in 0..3) {
             val x = if (corner == 0 || corner == 3) 3.53f else -3.53f
-            val y = if (corner < 2) half + .29f else -half
+            val y = if (corner < 2) half + south else -half
             val nx = if (corner == 0 || corner == 2) -x else x
-            val ny = if (corner == 0 || corner == 2) y else .29f - y
+            val ny = if (corner == 0 || corner == 2) y else south - y
             for (k in 0..30) {
                 val a = (corner + k.coerceAtMost(6)/6.0) * PI * .5
                 val t = (k - 6).coerceAtLeast(0) / 24f
@@ -65,9 +68,15 @@ internal fun DrawScope.drawIslandCoast(camera: CalendarProjection, weeks: Int) {
             drawLine(foam.copy(.65f), stern, point(x + sign * .12f, y + .65f * side), .8.dp.toPx())
         }
         drawLine(Color(0xFF305368), bow, stern, 2.dp.toPx())
-        val mast = point(x,y,.27f)
-        triangle(mast, point(x,y,-.08f), point(x,y+.19f*side,-.08f), foam)
-        triangle(point(x,y,.19f), point(x,y-.035f*side,-.08f), point(x,y-.2f*side,-.08f), Color(0xFFFFAD68))
+        val mast = point(x,y,.33f)
+        val jib = point(x,y,-.08f)
+        // Keep both sails visible even when looking straight down the keel.
+        val span = (mast - jib).getDistance().coerceAtLeast(5.dp.toPx()) * .54f
+        triangle(mast, jib, jib + Offset(span * side, -span * .12f), foam)
+        triangle(mast * .77f + jib * .23f, jib, jib - Offset(span * side * .86f, span * .14f), Color(0xFFFF9958))
+        val glow = Color(0xFFFFDC82)
+        drawCircle(Brush.radialGradient(listOf(glow.copy(.7f), Color.Transparent), mast, span), span, mast)
+        drawCircle(Color(0xFFFFF8C8), 1.2.dp.toPx(), mast)
     }
     sail(-2.12f, -half-1.48f, 1f)
     sail(1.85f, half+1.74f, -1f)

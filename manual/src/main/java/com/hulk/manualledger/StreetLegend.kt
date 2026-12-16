@@ -25,8 +25,8 @@ private data class StreetCategory(val name: String, val amount: String)
 internal fun StreetLegend(records: List<CityFloor>, selected: String?, onOpen: () -> Unit) {
     if (records.isEmpty()) return
     val entries = remember(records) {
-        records.groupBy { it.category }.entries.sortedByDescending { it.value.size }.map { (name, rows) ->
-            StreetCategory(name, "¥" + AmountExpression.format(rows.sumOf { it.amountCents }))
+        cityCategories(records).map { item ->
+            StreetCategory(item.name, "¥" + AmountExpression.format(item.amountCents))
         }
     }
     val measurer = rememberTextMeasurer()

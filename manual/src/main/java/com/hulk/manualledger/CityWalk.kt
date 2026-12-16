@@ -34,8 +34,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.time.YearMonth
 
 @Composable
@@ -102,9 +100,10 @@ internal fun CityWalk(
     val light by animateFloatAsState(if (night) 1f else 0f, tween(650), label = "sunset")
     val glass = Color(0xD3192938)
     val accent = Color(0xFFFFDCA1)
-    Dialog(onDismissRequest = { invalidatePick(); if (details) details = false else onDismiss() }, properties = DialogProperties(
-        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
-    )) {
+    CityDialog(onDismissRequest = {
+        invalidatePick()
+        if (details) details = false else onDismiss()
+    }) {
         Box(Modifier.fillMaxSize().background(Color(0xFF253C50)).testTag("city-walk")) {
             AndroidView(
                 factory = { context ->

@@ -47,9 +47,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.*
@@ -71,7 +68,7 @@ internal class CalendarProjection(
     zoom: Float,
     private val panX: Float = 0f,
     private val panY: Float = 0f,
-    private val verticalCenterFraction: Float = 0.58f,
+    private val verticalCenterFraction: Float = 0.55f,
     private val baseScaleBoost: Float = 1.0f,
 ) {
     private val yawRadians = Math.toRadians(yaw.toDouble())
@@ -453,7 +450,7 @@ private fun SandtableCanvasSurface(
                 zoom = displayZoom,
                 panX = displayPanX,
                 panY = displayPanY,
-                verticalCenterFraction = if (isFullscreen) 0.48f else 0.58f,
+                verticalCenterFraction = if (isFullscreen) 0.48f else 0.55f,
                 baseScaleBoost = if (weeks >= 6) .86f else 1.0f,
             )
 
@@ -555,11 +552,12 @@ private fun SandtableCanvasSurface(
             }
 
             // Weekdays share the promenade along the near shore.
-            labels.textSize = 9.5.sp.toPx()
+            labels.textSize = 9.dp.toPx()
             labels.color = Color(0xFF123841).toArgb()
             listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { i, text ->
-                val p = camera.project(ScenePoint(i - 3f, weeks / 2f + .37f, 0f))
-                drawContext.canvas.nativeCanvas.drawText(text, p.x, p.y, labels)
+                val p = camera.project(ScenePoint(i - 3f, weeks / 2f + .545f, 0f))
+                val baseline = p.y - (labels.ascent() + labels.descent()) / 2f
+                drawContext.canvas.nativeCanvas.drawText(text, p.x, baseline, labels)
             }
 
             val hits = (groundProjected + buildingsProjected).mapNotNull { (face, points) ->
@@ -683,20 +681,9 @@ private fun FullscreenCityDialog(
     val monthTotal = remember(days) { days.values.sumOf { floors -> floors.sumOf { it.amountCents } } }
     val selectedFloors = activeDay?.let { days[it] }.orEmpty()
     val selectedTotal = selectedFloors.sumOf { it.amountCents }
-    val topCategories = remember(selectedFloors) {
-        selectedFloors.groupBy { it.category }
-            .entries
-            .sortedByDescending { (_, list) -> list.sumOf { it.amountCents } }
-            .take(4)
-    }
+    val dayCategories = remember(selectedFloors) { cityCategories(selectedFloors) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
+    CityDialog(onDismissRequest = onDismiss, darkIcons = true) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -866,16 +853,19 @@ private fun FullscreenCityDialog(
                                         Text("查看当天", style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
-                                if (topCategories.isNotEmpty()) {
+                                if (dayCategories.isNotEmpty()) {
+                                    val categoryScroll = key(month, activeDay) { rememberScrollState() }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(top = 8.dp)
-                                            .horizontalScroll(rememberScrollState()),
+                                            .testTag("fullscreen-categories")
+                                            .horizontalScroll(categoryScroll),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        topCategories.forEach { (cat, list) ->
+                                        dayCategories.forEach { (cat, count, cents) ->
                                             Surface(
+                                                modifier = Modifier.testTag("fullscreen-category-$cat"),
                                                 shape = RoundedCornerShape(10.dp),
                                                 color = ledgerCategoryColor(cat).copy(alpha = 0.14f),
                                             ) {
@@ -890,7 +880,7 @@ private fun FullscreenCityDialog(
                                                             .background(ledgerCategoryColor(cat), CircleShape),
                                                     )
                                                     Text(
-                                                        "$cat ¥${AmountExpression.format(list.sumOf { it.amountCents })}",
+                                                        "$cat · $count 笔 · ¥${AmountExpression.format(cents)}",
                                                         style = MaterialTheme.typography.labelSmall,
                                                     )
                                                 }

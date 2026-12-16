@@ -34,7 +34,7 @@ internal fun DayCategoryPanel(
         modifier = Modifier.fillMaxWidth().testTag("city-date-strip"),
     ) {
         items((1..month.lengthOfMonth()).toList(), key = { it }) { day ->
-            val categories = days[day].orEmpty().map { it.category }.distinct()
+            val categories = remember(days[day]) { cityCategories(days[day].orEmpty()).map { it.name } }
             FilterChip(
                 selected = selected == day,
                 onClick = { onSelect(day) },
@@ -63,8 +63,7 @@ internal fun DayCategoryPanel(
     }
     val floors = days[selected].orEmpty()
     val dayTotal = floors.sumOf { it.amountCents }.coerceAtLeast(1L)
-    val categories = floors.groupBy { it.category }.entries
-        .sortedWith(compareByDescending<Map.Entry<String, List<CityFloor>>> { it.value.size }.thenBy { it.key })
+    val categories = remember(floors) { cityCategories(floors) }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
@@ -100,8 +99,7 @@ internal fun DayCategoryPanel(
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            categories.forEach { (name, records) ->
-                val catTotal = records.sumOf { it.amountCents }
+            categories.forEach { (name, count, catTotal) ->
                 val ratio = (catTotal.toFloat() / dayTotal.toFloat()).coerceIn(0.04f, 1f)
                 val color = ledgerCategoryColor(name)
                 Column(
@@ -114,7 +112,7 @@ internal fun DayCategoryPanel(
                         Box(Modifier.width(6.dp).height(26.dp).background(color, RoundedCornerShape(3.dp)))
                         Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
                         Text(
-                            "${records.size} 笔",
+                            "$count 笔",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.padding(end = 12.dp),
