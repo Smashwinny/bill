@@ -41,7 +41,8 @@ object LedgerCurrencies {
             }
         }.toSet()
         require(detected.size <= 1) { "同一笔请使用一种币种" }
-        Parsed(pattern.replace(raw, ""), detected.singleOrNull() ?: selected)
+        // Retain a token boundary for embedded currency labels such as "12元3".
+        Parsed(pattern.replace(raw, " ").trim(), detected.singleOrNull() ?: selected)
     }
 }
 

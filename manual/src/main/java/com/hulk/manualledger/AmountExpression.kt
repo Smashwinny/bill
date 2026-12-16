@@ -8,7 +8,7 @@ import java.math.RoundingMode
 object AmountExpression {
     fun evaluate(raw: String): Result<Long> = runCatching {
         require(raw.length <= 120) { "算式过长" }
-        val source = raw.replace('×', '*').replace('÷', '/').replace('−', '-').filterNot { it.isWhitespace() }
+        val source = raw.replace('×', '*').replace('÷', '/').replace('−', '-').trim()
         require(source.isNotEmpty()) { "请输入金额或算式" }
         val parser = Parser(source)
         val amount = parser.expression()
@@ -24,7 +24,13 @@ object AmountExpression {
     private class Parser(private val text: String) {
         var position = 0
         private var depth = 0
-        private fun take(c: Char): Boolean = (text.getOrNull(position) == c).also { if (it) position++ }
+        // Spaces separate tokens. Skipping them inside a number would turn "12 34" into 1234.
+        private fun take(c: Char): Boolean {
+            while (text.getOrNull(position)?.isWhitespace() == true) position++
+            if (text.getOrNull(position) != c) return false
+            position++
+            return true
+        }
         fun expression(): BigDecimal {
             var value = term()
             while (true) value = when {

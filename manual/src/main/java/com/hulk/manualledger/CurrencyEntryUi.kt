@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,7 +53,10 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                          entry: CurrencyEntryState = rememberCurrencyEntry(value, "CNY"),
                          onCurrency: (String) -> Unit = {}) {
     var choosingCurrency by remember { mutableStateOf(false) }
+    var showOperators by remember { mutableStateOf(false) }
     val booked = entry.result.getOrNull()
+    val exactCny = booked != null && booked.originalCurrency == "CNY" &&
+        entry.expression.trim().toBigDecimalOrNull()?.compareTo(java.math.BigDecimal.valueOf(booked.cnyCents, 2)) == 0
     if (choosingCurrency) AlertDialog(onDismissRequest = { choosingCurrency = false }, title = { Text("选择币种") }, text = {
         LazyColumn(Modifier.heightIn(max = 420.dp)) {
             items(LedgerCurrencies.names.entries.toList(), key = { it.key }) { (code, name) ->
@@ -94,20 +99,26 @@ internal fun AmountField(value: String, onValue: (String) -> Unit,
                 }
             }
         }
-        TextField(value, { onValue(it.take(120)) }, label = { Text("金额（支持加减乘除）") }, placeholder = { Text("0.00") },
+        TextField(value, { onValue(it.take(120)) }, label = { Text("金额") }, placeholder = { Text("0.00") },
+            trailingIcon = {
+                IconToggleButton(checked = showOperators, onCheckedChange = { showOperators = it },
+                    modifier = Modifier.testTag("amount-calculator")) {
+                    Icon(Icons.Rounded.Calculate, if (showOperators) "收起计算器" else "展开计算器")
+                }
+            },
             singleLine = true, textStyle = MaterialTheme.typography.headlineLarge,
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
             isError = value.isNotBlank() && booked == null && !entry.loading,
-            supportingText = if (value.isBlank()) null else ({
+            supportingText = if (value.isBlank() || exactCny) null else ({
                 Text(booked?.let { if (it.originalCurrency == "CNY") "= ¥${AmountExpression.format(it.cnyCents)}"
                     else "${it.originalCurrency} ${it.originalAmount} ≈ ¥${AmountExpression.format(it.cnyCents)}" }
                     ?: if (entry.loading && entry.currency != "CNY") "正在获取汇率…"
                     else entry.result.exceptionOrNull()?.message ?: "金额无效")
             }), modifier = Modifier.fillMaxWidth().testTag("amount-expression"), shape = RoundedCornerShape(16.dp))
-        LazyRow(
+        if (showOperators) LazyRow(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

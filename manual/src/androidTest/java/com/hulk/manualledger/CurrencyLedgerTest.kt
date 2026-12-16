@@ -81,7 +81,7 @@ class CurrencyLedgerTest {
         compose.onNodeWithText("USD 10.00 ≈ ¥50.00").assertIsDisplayed()
         compose.onNodeWithTag("choose-currency").performClick()
         compose.onNodeWithTag("currency-CNY").performClick()
-        compose.onNodeWithText("= ¥10.00").assertIsDisplayed()
+        compose.onNodeWithText("= ¥10.00").assertDoesNotExist()
         compose.onNodeWithTag("choose-currency").performClick()
         compose.onNodeWithTag("currency-USD").performClick()
         compose.onNodeWithText("USD 10.00 ≈ ¥50.00").assertIsDisplayed()
