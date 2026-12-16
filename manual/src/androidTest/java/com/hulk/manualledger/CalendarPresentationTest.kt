@@ -160,6 +160,46 @@ class CalendarPresentationTest {
         compose.runOnIdle { assertEquals(14, date) }
     }
 
+    @Test fun takeControlAndWalkWhileExploring() {
+        val month = YearMonth.of(2026, 2)
+        val days = (1..28).associateWith { listOf(CityFloor("t$it", "饮食", it * 100L)) }
+        var selected by androidx.compose.runtime.mutableStateOf(10)
+        compose.setContent { LedgerTheme { CalendarSandtable(month, days, { selected = it.dayOfMonth }, selected) } }
+        compose.onNodeWithTag("enter-street").performClick()
+        val view = compose.onNodeWithTag("street-view")
+        val stick = compose.onNodeWithTag("street-stick")
+        fun pose() = view.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        val original = pose()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("street-tour").performClick()
+            compose.mainClock.advanceTimeBy(1700)
+            val beforeLook = pose()
+            view.performTouchInput { swipe(center, center + Offset(width * .5f, 0f), 350) }
+            compose.mainClock.advanceTimeBy(240)
+            assertNotEquals(beforeLook.substringBefore("°"), pose().substringBefore("°"))
+            compose.onNodeWithTag("street-pause").assertIsDisplayed()
+            captureStreet("look")
+            val beforeWalk = pose()
+            stick.performTouchInput { down(Offset(center.x, height * .12f)) }
+            compose.mainClock.advanceTimeBy(1600)
+            assertNotEquals(beforeWalk.substringAfterLast("·"), pose().substringAfterLast("·"))
+            captureStreet("walk")
+            stick.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(500)
+            val stopped = pose()
+            compose.mainClock.advanceTimeBy(800)
+            assertEquals(stopped, pose())
+            compose.onNodeWithText("继续").assertIsDisplayed()
+            captureStreet("stopped")
+            compose.onNodeWithTag("street-reset").performClick()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        assertEquals(original, pose())
+        compose.runOnIdle { assertEquals(10, selected) }
+    }
+
     @Test fun sparseShortcutAndThinExpenseSelection() {
         val records = listOf(CityFloor("large", "住房", 500000), CityFloor("a", "购物", 1),
             CityFloor("b", "购物", 1)) + List(6) { CityFloor("c$it", "长分类名称$it", 100) }
