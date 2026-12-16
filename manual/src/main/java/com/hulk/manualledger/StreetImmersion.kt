@@ -1,6 +1,8 @@
 package com.hulk.manualledger
 
+import android.opengl.GLSurfaceView
 import android.os.Build
+import android.view.WindowManager.LayoutParams
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,60 +15,67 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 
-/** Only the street dialog owns these changes. Never hide the ledger activity's system bars. */
 @Composable
-internal fun StreetImmersion(touring: Boolean, onPause: () -> Unit) {
+internal fun StreetImmersion(touring: Boolean, surface: GLSurfaceView?, onPause: () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestTouring by rememberUpdatedState(touring)
+    val latestPause by rememberUpdatedState(onPause)
+    DisposableEffect(lifecycle, surface) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    if (latestTouring) latestPause()
+                    surface?.onPause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    surface?.onResume()
+                    surface?.requestRender()
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    // The dialog owns this window for its entire lifetime. Keep system icons visible,
+    // and inset only the controls so the street runs underneath both bars.
     val view = LocalView.current
     val window = (view.parent as? DialogWindowProvider)?.window
     if (window != null) {
-        DisposableEffect(window) {
-            val statusColor = window.statusBarColor
-            val navigationColor = window.navigationBarColor
-            val statusContrast = Build.VERSION.SDK_INT >= 29 && window.isStatusBarContrastEnforced
-            val navigationContrast = Build.VERSION.SDK_INT >= 29 && window.isNavigationBarContrastEnforced
+        LaunchedEffect(window) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.attributes = window.attributes.apply {
+                width = LayoutParams.MATCH_PARENT
+                height = LayoutParams.MATCH_PARENT
+                flags = flags or LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS or LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                if (Build.VERSION.SDK_INT >= 30) {
+                    setFitInsetsTypes(0)
+                    layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else if (Build.VERSION.SDK_INT >= 28) {
+                    layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
             window.statusBarColor = android.graphics.Color.TRANSPARENT
             window.navigationBarColor = android.graphics.Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= 29) {
                 window.isStatusBarContrastEnforced = false
                 window.isNavigationBarContrastEnforced = false
-            }
-            onDispose {
-                window.statusBarColor = statusColor
-                window.navigationBarColor = navigationColor
-                if (Build.VERSION.SDK_INT >= 29) {
-                    window.isStatusBarContrastEnforced = statusContrast
-                    window.isNavigationBarContrastEnforced = navigationContrast
-                }
-            }
-        }
-        if (touring) {
-            DisposableEffect(window, view) {
-                val controller = WindowCompat.getInsetsController(window, view)
-                val behavior = controller.systemBarsBehavior
-                val insets = ViewCompat.getRootWindowInsets(view)
-                val status = WindowInsetsCompat.Type.statusBars()
-                val navigation = WindowInsetsCompat.Type.navigationBars()
-                val restoreStatus = insets?.isVisible(status) != false
-                val restoreNavigation = insets?.isVisible(navigation) != false
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                controller.hide(status or navigation)
-                onDispose {
-                    controller.systemBarsBehavior = behavior
-                    if (restoreStatus) controller.show(status)
-                    if (restoreNavigation) controller.show(navigation)
-                }
             }
         }
     }

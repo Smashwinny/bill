@@ -48,8 +48,8 @@ internal fun CityWalk(
     val start = remember(month, day, days) {
         StreetCamera.forDay(month, day, CityCalendarModel.height(CityCalendarModel.total(records), maximum))
     }
-    var focusDay by remember { mutableIntStateOf(day) }
-    val focus = remember(focusDay, days) {
+    var focusDay by remember(month, days) { mutableIntStateOf(day) }
+    val focus = remember(month, focusDay, days) {
         StreetCamera.forDay(month, focusDay, CityCalendarModel.height(CityCalendarModel.total(days[focusDay].orEmpty()), maximum))
     }
     var camera by remember(focus) { mutableStateOf(focus) }
@@ -237,7 +237,7 @@ internal fun CityWalk(
                     }
                 }
             }
-            StreetImmersion(touring, ::pauseTour)
+            StreetImmersion(touring, surfaceView, ::pauseTour)
             if (details) {
                 StreetDetails(month, day, records, categoryNodes, layer?.floor?.transactionId,
                     onPick = { id ->

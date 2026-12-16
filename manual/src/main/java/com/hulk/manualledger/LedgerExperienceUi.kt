@@ -145,9 +145,8 @@ internal fun SpendingCalendar(month: YearMonth, rows: List<ManualTransactionEnti
         }
     }
     val cityFloors = remember(month, expenses, resolveCategory) { CityCalendarModel.floors(expenses, month, resolveCategory) }
-    var selectedCityDay by remember(month) { mutableStateOf(
-        LocalDate.now().takeIf { YearMonth.from(it) == month }?.dayOfMonth
-            ?: cityFloors.keys.maxOrNull() ?: 1) }
+    var chosenCityDay by remember(month) { mutableStateOf<Int?>(null) }
+    val selectedCityDay = citySelectionDay(month, cityFloors, chosenCityDay, LocalDate.now())
     val maximum = dayGroups.values.maxOfOrNull { it.values.sum() }?.coerceAtLeast(1) ?: 1L
     val legend = remember(month, expenses, resolveCategory) { LedgerBrowsing.expenseFrequency(expenses, month, resolveCategory) }
     Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(24.dp),
@@ -162,7 +161,7 @@ internal fun SpendingCalendar(month: YearMonth, rows: List<ManualTransactionEnti
                     label = { Text(if (perspective) "3D 小城" else "平面") }, modifier = Modifier.testTag("calendar-perspective"))
             }
             if (perspective) {
-                CalendarSandtable(month, cityFloors, { selectedCityDay = it.dayOfMonth }, selectedCityDay, categoryNodes)
+                CalendarSandtable(month, cityFloors, { chosenCityDay = it.dayOfMonth }, selectedCityDay, categoryNodes)
             } else {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 listOf("一", "二", "三", "四", "五", "六", "日").forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center,
@@ -217,7 +216,7 @@ internal fun SpendingCalendar(month: YearMonth, rows: List<ManualTransactionEnti
                 }
             }
             }
-            if (perspective) DayCategoryPanel(month, cityFloors, selectedCityDay, { selectedCityDay = it }, onDay)
+            if (perspective) DayCategoryPanel(month, cityFloors, selectedCityDay, { chosenCityDay = it }, onDay)
             if (legend.isEmpty()) Text("本月暂无支出", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             else {
                 Text("分类图例 · 按笔数", style = MaterialTheme.typography.labelSmall,

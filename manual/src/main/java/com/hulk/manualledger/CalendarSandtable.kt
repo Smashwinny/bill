@@ -29,8 +29,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -55,6 +53,12 @@ import androidx.compose.ui.window.DialogProperties
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.*
+
+@Composable
+private fun seaGlassColor(): Color =
+    lerp(MaterialTheme.colorScheme.surface, Color(0xFFE4F8F7), .16f).copy(alpha = .90f)
+
+private val seaGlassBorder = BorderStroke(.75.dp, Color.White.copy(alpha = .52f))
 
 internal data class ScenePoint(val x: Float, val y: Float, val z: Float = 0f)
 internal data class ProjectedPoint(val x: Float, val y: Float, val depth: Float)
@@ -372,7 +376,7 @@ private fun SandtableCanvasSurface(
             .clip(RoundedCornerShape(if (isFullscreen) 0.dp else 18.dp))
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFFB8D6DF), Color(0xFFFFE7C7), Color(0xFFAAC8CB)),
+                    listOf(Color(0xFFBCE7EA), Color(0xFF65BDCC), Color(0xFF236887)),
                 ),
             ),
     ) {
@@ -450,31 +454,10 @@ private fun SandtableCanvasSurface(
                 panX = displayPanX,
                 panY = displayPanY,
                 verticalCenterFraction = if (isFullscreen) 0.48f else 0.58f,
-                baseScaleBoost = if (weeks >= 6) .92f else 1.0f,
+                baseScaleBoost = if (weeks >= 6) .86f else 1.0f,
             )
 
-            // Soft sunlit atmosphere glow in the upper-right sky
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFFF8DF).copy(alpha = 0.65f), Color.Transparent),
-                    center = Offset(size.width * 0.82f, size.height * 0.14f),
-                    radius = size.width * 0.42f,
-                ),
-                radius = size.width * 0.42f,
-                center = Offset(size.width * 0.82f, size.height * 0.14f),
-            )
-
-            // Tabletop drop shadow
-            val shadowCenterY = size.height * (if (isFullscreen) 0.60f else 0.76f) + displayPanY * 0.6f
-            drawOval(
-                Brush.radialGradient(
-                    listOf(Color(0xFF56705D).copy(alpha = .24f), Color.Transparent),
-                    center = Offset(size.width * .5f + displayPanX * 0.6f, shadowCenterY),
-                    radius = size.width * .46f,
-                ),
-                Offset(size.width * .04f + displayPanX * 0.6f, shadowCenterY - size.height * 0.10f),
-                Size(size.width * .92f, size.height * .20f),
-            )
+            drawIslandCoast(camera, weeks)
 
             fun path(points: List<ProjectedPoint>) = Path().apply {
                 moveTo(points[0].x, points[0].y)
@@ -571,11 +554,11 @@ private fun SandtableCanvasSurface(
                 drawPath(diamond, Color.White.copy(alpha = 0.85f), style = Stroke(width = 1.dp.toPx()))
             }
 
-            // 6. Weekday headers positioned cleanly just outside the front plinth edge (+Y) so tall row-0 towers never overlap them
+            // Weekdays share the promenade along the near shore.
             labels.textSize = 9.5.sp.toPx()
-            labels.color = Color(0xFF243D43).toArgb()
+            labels.color = Color(0xFF123841).toArgb()
             listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { i, text ->
-                val p = camera.project(ScenePoint(i - 3f, weeks / 2f + .62f, 0f))
+                val p = camera.project(ScenePoint(i - 3f, weeks / 2f + .37f, 0f))
                 drawContext.canvas.nativeCanvas.drawText(text, p.x, p.y, labels)
             }
 
@@ -597,8 +580,9 @@ private fun SandtableCanvasSurface(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = seaGlassColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = seaGlassBorder,
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .padding(end = 6.dp),
@@ -656,8 +640,9 @@ private fun SandtableCanvasSurface(
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = seaGlassColor(),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = seaGlassBorder,
                         modifier = Modifier
                             .testTag("reset-sandtable")
                             .clickable(onClick = onReset),
@@ -740,8 +725,9 @@ private fun FullscreenCityDialog(
                 // Top floating bar
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = seaGlassColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = seaGlassBorder,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
@@ -787,8 +773,9 @@ private fun FullscreenCityDialog(
                     // Camera preset & zoom strip (compact pills so all 4 presets + −/+ + 复位 fit without clipping)
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = seaGlassColor(),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = seaGlassBorder,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -843,8 +830,9 @@ private fun FullscreenCityDialog(
                     if (activeDay != null) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
-                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                            color = seaGlassColor(),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = seaGlassBorder,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(Modifier.padding(14.dp)) {
