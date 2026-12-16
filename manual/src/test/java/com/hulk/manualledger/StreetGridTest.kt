@@ -9,6 +9,26 @@ class StreetGridTest {
     private val grid = StreetGrid(YearMonth.of(2021, 2))
     private val origin = StreetCamera(.5f, 0f, 0f, 15f)
 
+    @Test fun diagonalPushContinuesForwardUntilTheNextCrossing() {
+        var pose = origin.copy(x = .6f)
+        repeat(11) {
+            val next = grid.step(pose, .6f, .8f, .1f)
+            assertTrue(next.x > pose.x)
+            pose = next
+        }
+        assertEquals(1.5f, pose.x, 0f)
+        assertTrue(grid.step(pose, .6f, .8f, .1f).y < 0f)
+        val vertical = origin.copy(y = -.1f)
+        assertTrue(grid.step(vertical, .8f, .6f, .1f).y < vertical.y)
+    }
+
+    @Test fun pushingAgainstEdgeRejectsNoiseButAllowsAnIntentionalTurn() {
+        val edge = origin.copy(x = 3.5f)
+        assertEquals(edge, grid.step(edge, 1f, .1f, .1f))
+        assertTrue(grid.step(edge, 1f, .5f, .1f).y < 0f)
+        assertEquals(origin, grid.step(origin.copy(x = .56f), .05f, 1f, .1f))
+    }
+
     @Test fun movementUsesCameraHeadingAndScreenRight() {
         fun step(heading: Float, forward: Float, right: Float) =
             grid.step(origin.copy(heading = heading), forward, right, .1f)

@@ -103,10 +103,18 @@ class CalendarPresentationTest {
         val initial = pose()
         android.os.SystemClock.sleep(1700)
         captureStreet("arrival")
-        compose.onNodeWithTag("street-left").performClick()
+        val pad = compose.onNodeWithTag("street-stick")
+        compose.mainClock.autoAdvance = false
+        try {
+            pad.performTouchInput { down(Offset(center.x, height * .1f)) }
+            compose.mainClock.advanceTimeBy(432)
+            pad.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         assertNotEquals(initial, pose())
         captureStreet("move")
-        view.performTouchInput { swipe(center, center + Offset(240f, -100f), 500) }
+        view.performTouchInput { swipe(center, center + Offset(240f, -60f), 500) }
         captureStreet("turn")
         val turned = pose()
         view.performTouchInput { longClick(Offset(width * .78f, height * .47f)) }

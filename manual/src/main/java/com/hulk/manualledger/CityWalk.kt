@@ -5,8 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,8 +50,6 @@ internal fun CityWalk(
         StreetCamera.forDay(month, focusDay, CityCalendarModel.height(CityCalendarModel.total(days[focusDay].orEmpty()), maximum))
     }
     var camera by remember(focus) { mutableStateOf(focus) }
-    var slide by remember { mutableStateOf(false) }
-    val travel = key(focus) { animateFloatAsState(camera.x, tween(if (slide) 320 else 0), label = "street-travel") }
     val descent = remember { Animatable(0f) }
     var surfaceView by remember { mutableStateOf<GLSurfaceView?>(null) }
     val latestSelect by rememberUpdatedState(onSelect)
@@ -84,7 +80,6 @@ internal fun CityWalk(
     val visible = cruising?.let(look::apply) ?: camera
     fun pauseTour() {
         invalidatePick()
-        slide = false
         cruising?.let {
             camera = look.apply(it)
             resumePoint = camera
@@ -124,9 +119,6 @@ internal fun CityWalk(
             previous = now
         }
     }
-    val anchorY = CalendarProjection.dayCenter(month, 1).y + .5f
-    val roadY = (cruising ?: camera).y - anchorY
-    val canSlide = visible.y == anchorY + kotlin.math.round(roadY)
     var details by remember(day) { mutableStateOf(false) }
     var picked by remember(days) { mutableStateOf<StreetHit?>(null) }
     LaunchedEffect(trip, foreground) {
@@ -177,7 +169,7 @@ internal fun CityWalk(
                 modifier = Modifier.fillMaxSize(),
                 update = { surface ->
                     renderer.input = StreetFrame(
-                        mesh, (if (slide) camera.copy(x = travel.value) else visible).arriving(descent.value),
+                        mesh, visible.arriving(descent.value),
                         light, layer, day,
                     )
                     surface.requestRender()
@@ -228,8 +220,10 @@ internal fun CityWalk(
                     detectTransformGestures { _, pan, zoom, _ ->
                         invalidatePick()
                         if (trip != null) return@detectTransformGestures
-                        val yaw = -pan.x * 105f / size.width
-                        val pitch = pan.y * 115f / size.height
+                        // Match pan speed on both axes and slow down while inspecting at high zoom.
+                        val sensitivity = (camera.fov / 72f).coerceIn(.58f, 1f)
+                        val yaw = -pan.x * 105f / size.width * sensitivity
+                        val pitch = pan.y * 86f / size.width * sensitivity
                         if (touring) look = look.look(yaw, pitch, zoom)
                         else camera = camera.look(yaw, pitch, zoom)
                     }
@@ -243,7 +237,6 @@ internal fun CityWalk(
                 StreetAction(if (touring) "暂停" else if (playback != null) "继续" else "漫游", "street-tour") {
                     if (touring) pauseTour() else {
                         invalidatePick()
-                        slide = false
                         picked = null
                         stick = Offset.Zero
                         if (playback == null) playback = StreetPlayback(StreetRoute(camera, month, days.keys))
@@ -276,9 +269,7 @@ internal fun CityWalk(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-                    StreetIcon("向左", Icons.AutoMirrored.Rounded.ArrowBack, "street-left", canSlide && (cruising ?: camera).x > -3.52f) { stopMotion(); slide = true; camera = camera.move(-.35f) }
                     StreetIcon("定位到已选日期", Icons.Rounded.MyLocation, "street-reset") { stopMotion(); picked = null; focusDay = day; camera = start }
-                    StreetIcon("向右", Icons.AutoMirrored.Rounded.ArrowForward, "street-right", canSlide && (cruising ?: camera).x < 3.52f) { stopMotion(); slide = true; camera = camera.move(.35f) }
                 }
                 Surface(color = glass, contentColor = Color.White, shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -316,7 +307,7 @@ internal fun CityWalk(
             }
             if (!details && !atlas && trip == null) StreetStick(
                 Modifier.align(Alignment.BottomStart).navigationBarsPadding()
-                    .padding(start = 20.dp, bottom = 145.dp)
+                    .padding(start = 20.dp, bottom = 132.dp)
             ) { forward, right ->
                 if (forward != 0f || right != 0f) {
                     pauseTour()

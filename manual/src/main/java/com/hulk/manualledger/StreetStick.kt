@@ -42,12 +42,16 @@ internal fun StreetStick(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    val origin = Offset(size.width / 2f, size.height / 2f)
-                    val range = minOf(size.width, size.height) * .32f
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val diameter = minOf(size.width, size.height).toFloat()
+                    // Grabbing the thumb starts at rest. Pressing the outer arrows moves immediately.
+                    val origin = if ((down.position - center).getDistance() <= diameter * .18f) down.position else center
+                    val range = diameter * .32f
                     fun update(position: Offset) {
                         val delta = position - origin
                         val distance = delta.getDistance()
-                        val speed = ((distance / range - .12f) / .88f).coerceIn(0f, 1f)
+                        val t = ((distance / range - .10f) / .90f).coerceIn(0f, 1f)
+                        val speed = t * t * (3f - 2f * t)
                         direction = if (speed > 0f) delta * (speed / distance) else Offset.Zero
                         input(-direction.y, direction.x)
                     }
