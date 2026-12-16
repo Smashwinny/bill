@@ -626,6 +626,7 @@ internal fun ManualLedgerScreen(
                 filterMonth = if (allDates) null else month,
                 filterDay = selectedDay,
                 onRevealDate = ::openDay,
+                onSearchAll = { allDates = true; selectedDay = null },
             )
             LedgerPage.ANALYSIS -> MultiDimensionAnalysisPage(
                 month = month,
@@ -892,16 +893,8 @@ internal fun RecordPage(
         onDismiss = { choosingCategory = false },
         onSelect = { onCategory(it); choosingCategory = false })
 
-    val selectableCategories = remember(type, categoryNodes) { CategoryTree.selectable(type, categoryNodes) }
-    val quickCategories = remember(type, selectableCategories, recentRows) {
-        val counts = recentRows.filter { it.type == type && it.categoryId != null }
-            .groupingBy { it.categoryId!! }.eachCount()
-        val byFreq = selectableCategories.sortedWith(
-            compareByDescending<LedgerCategoryEntity> { counts[it.id] ?: 0 }
-                .thenBy { it.sortOrder }
-                .thenBy { it.name }
-        )
-        byFreq.take(6)
+    val quickCategories = remember(type, categoryNodes, recentRows) {
+        recentCategories(type, categoryNodes, recentRows)
     }
     val quickAccounts = remember(recentRows) {
         val defaults = listOf("现金", "微信", "支付宝", "银行卡")
@@ -944,7 +937,7 @@ internal fun RecordPage(
                     AmountField(amount, onAmount, currencyEntry, onCurrency)
 
                     Text(
-                        "消费分类",
+                        "分类",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
@@ -965,31 +958,15 @@ internal fun RecordPage(
                                     category.ifBlank { "请选择分类" },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    "点击展开完整分类树",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
                                 )
                             }
                             Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.secondary)
                         }
                     }
                     if (quickCategories.isNotEmpty()) {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            items(quickCategories, key = { it.id }) { node ->
-                                FilterChip(
-                                    selected = selectedCategoryId == node.id,
-                                    onClick = { onCategory(node.id) },
-                                    label = { Text(node.name, style = MaterialTheme.typography.labelMedium) },
-                                )
-                            }
-                        }
+                        RecentCategoryRow(quickCategories, categoryNodes, selectedCategoryId, onCategory)
                     }
 
                     OutlinedTextField(
@@ -1076,7 +1053,10 @@ internal fun FlowPage(
     filterMonth: YearMonth? = null,
     filterDay: LocalDate? = null,
     onRevealDate: (LocalDate) -> Unit = {},
+    onSearchAll: (() -> Unit)? = null,
 ) {
+    var query by remember { mutableStateOf("") }
+    var typeFilter by remember { mutableStateOf<ManualTransactionType?>(null) }
     var showingTrash by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ManualTransactionEntity?>(null) }
     var pendingPurge by remember { mutableStateOf<List<String>?>(null) }
@@ -1132,18 +1112,14 @@ internal fun FlowPage(
         }
         return
     }
-    var query by androidx.compose.runtime.remember { mutableStateOf("") }
-    var typeFilter by remember { mutableStateOf<ManualTransactionType?>(null) }
     var lastChangedId by remember { mutableStateOf<String?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     var editing by androidx.compose.runtime.remember { mutableStateOf<ManualTransactionEntity?>(null) }
     var changingCategory by androidx.compose.runtime.remember { mutableStateOf<ManualTransactionEntity?>(null) }
-    val datedRows = LedgerBrowsing.filter(rows, filterMonth, filterDay)
-    val visibleRows = datedRows.filter { row ->
-        (typeFilter == null || row.type == typeFilter) &&
-            (query.isBlank() || listOf(row.category, row.account, row.note.orEmpty(), money(row.amountCents))
-                .any { it.contains(query.trim(), ignoreCase = true) })
+    val datedRows = remember(rows, filterMonth, filterDay) { LedgerBrowsing.filter(rows, filterMonth, filterDay) }
+    val visibleRows = remember(datedRows, categoryNodes, typeFilter, query) {
+        searchFlows(datedRows, categoryNodes, typeFilter, query)
     }
     editing?.let { row ->
         EditTransactionDialog(
@@ -1226,7 +1202,7 @@ internal fun FlowPage(
     }
     OutlinedTextField(
         value = query,
-        onValueChange = { query = it.take(50) },
+        onValueChange = { query = it.take(150); lastChangedId = null },
         placeholder = { Text("搜索分类、账户、备注或金额", style = MaterialTheme.typography.bodyMedium) },
         leadingIcon = { Icon(LedgerIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
         trailingIcon = if (query.isNotEmpty()) ({
@@ -1234,7 +1210,7 @@ internal fun FlowPage(
                 Text("✕", color = MaterialTheme.colorScheme.secondary)
             }
         }) else null,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("flow-search"),
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
     )
@@ -1251,6 +1227,7 @@ internal fun FlowPage(
         }
         items(ManualTransactionType.entries) { option ->
             FilterChip(
+                modifier = Modifier.testTag("flow-type-${option.name}"),
                 selected = typeFilter == option,
                 onClick = { typeFilter = if (typeFilter == option) null else option },
                 label = { Text(typeLabel(option), style = MaterialTheme.typography.labelMedium) },
@@ -1264,15 +1241,34 @@ internal fun FlowPage(
     }
     Text("${visibleRows.size} 笔 · 支出 ${money(visibleRows.filter { it.type == ManualTransactionType.EXPENSE }.sumOf { it.amountCents })} · 收入 ${money(visibleRows.filter { it.type == ManualTransactionType.INCOME }.sumOf { it.amountCents })}",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(vertical = 6.dp))
-    androidx.compose.runtime.LaunchedEffect(filterMonth, filterDay) { query = ""; listState.scrollToItem(0) }
-    androidx.compose.runtime.LaunchedEffect(rows, lastChangedId, query) {
-        val index = visibleRows.indexOfFirst { it.id == lastChangedId }
+    androidx.compose.runtime.LaunchedEffect(filterMonth, filterDay, query, typeFilter) {
+        if (visibleRows.isNotEmpty() && visibleRows.none { it.id == lastChangedId }) listState.scrollToItem(0)
+    }
+    androidx.compose.runtime.LaunchedEffect(visibleRows, lastChangedId) {
+        val id = lastChangedId ?: return@LaunchedEffect
+        val index = visibleRows.indexOfFirst { it.id == id }
         if (index >= 0) listState.scrollToItem(index)
     }
-    if (rows.isEmpty()) {
-        Text("还没有流水，去“记一笔”添加第一条吧。", modifier = Modifier.padding(top = 24.dp))
+    if (rows.none { it.deletedAtMs == null }) {
+        Text("还没有流水，去“记一笔”添加第一条吧。", modifier = Modifier.padding(top = 24.dp).testTag("flow-empty-ledger"))
     } else if (visibleRows.isEmpty()) {
-        Text(if (query.isBlank()) "这个日期范围没有流水，可切换日期或查看全部" else "当前日期范围没有匹配“$query”的流水", modifier = Modifier.padding(top = 24.dp))
+        val limited = filterMonth != null || filterDay != null
+        if (datedRows.isEmpty()) {
+            Text("这个日期范围没有流水", Modifier.padding(top = 12.dp).testTag("flow-empty-range"))
+        } else {
+            Text("没有符合筛选条件的流水", Modifier.padding(top = 12.dp).testTag("flow-no-match"))
+        }
+        Row {
+            if (limited && onSearchAll != null) {
+                TextButton(onClick = onSearchAll, modifier = Modifier.testTag("flow-search-all")) {
+                    Text("搜全部日期")
+                }
+            }
+            if (typeFilter != null || query.isNotBlank()) {
+                TextButton(onClick = { query = ""; typeFilter = null; lastChangedId = null },
+                    modifier = Modifier.testTag("flow-reset-filters")) { Text("清空筛选") }
+            }
+        }
     } else LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().testTag("flow-list")) {
         items(visibleRows, key = { it.id }) { row ->
             TransactionRow(

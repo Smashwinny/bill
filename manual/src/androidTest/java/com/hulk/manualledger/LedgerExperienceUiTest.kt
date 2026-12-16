@@ -29,6 +29,23 @@ class LedgerExperienceUiTest {
         occurredAtMs = LocalDate.of(2026, 9, day).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
         note = "流水-$id", createdAtMs = 1, updatedAtMs = 1)
 
+    @Test fun recentNamesShowBothParentsAndChooseTheRightId() {
+        var chosen by mutableStateOf("breakfast")
+        val recent = listOf(row("meal", 1), row("purchase", 2).copy(categoryId = "other-breakfast"))
+        compose.setContent { LedgerTheme {
+            RecordPage(ManualTransactionType.EXPENSE, "3+4", CategoryTree.path(chosen, categories), "现金", "",
+                recent.first().occurredAtMs, categories, chosen, {}, {}, { chosen = it }, {}, {}, {}, {},
+                recentRows = recent)
+        } }
+        compose.onNodeWithTag("recent-category-breakfast").assertIsSelected()
+        compose.onNodeWithText("饮食 › 外食").assertExists()
+        compose.onNodeWithText("购物").assertExists()
+        compose.onNodeWithTag("recent-category-other-breakfast").performClick()
+        compose.onNodeWithText("购物 › 早餐").assertIsDisplayed()
+        compose.onNodeWithTag("recent-category-other-breakfast").assertIsSelected()
+        compose.onNodeWithTag("recent-category-gift").assertDoesNotExist()
+    }
+
     @Test fun categoryPickerNavigatesOneLevelAtATimeAndSearchDisambiguates() {
         var chosen = ""
         compose.setContent { MaterialTheme { LeafCategoryDialog(ManualTransactionType.EXPENSE, categories, null, {}, { chosen = it }) } }

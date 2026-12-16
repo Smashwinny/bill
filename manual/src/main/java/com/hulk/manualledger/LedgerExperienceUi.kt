@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -34,11 +35,16 @@ import java.time.YearMonth
 @Composable
 internal fun LeafCategoryDialog(type: ManualTransactionType, categories: List<LedgerCategoryEntity>,
                                 selectedId: String?, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
-    val typed = categories.filter { it.type == type }
-    val byId = typed.associateBy { it.id }
-    val parents = typed.mapNotNull { it.parentId }.toSet()
-    var parentId by remember(type) { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
+    val typed = remember(type, categories) { categories.filter { it.type == type } }
+    val byId = remember(typed) { typed.associateBy { it.id } }
+    val parents = remember(typed) { typed.mapNotNull { it.parentId }.toSet() }
+    val current = byId[selectedId]?.takeIf { it.id !in parents && (it.parentId == null || it.parentId in byId) }
+    var parentId by remember(type, current?.id, current?.parentId, parents) { mutableStateOf(current?.parentId) }
+    var query by remember(type) { mutableStateOf("") }
+    fun changeQuery(value: String) {
+        if (value.isBlank() && query.isNotEmpty() && current != null) parentId = current.parentId
+        query = value.take(150)
+    }
     val ancestors = remember(parentId, typed) {
         val list = mutableListOf<LedgerCategoryEntity>()
         var node = byId[parentId]
@@ -46,15 +52,24 @@ internal fun LeafCategoryDialog(type: ManualTransactionType, categories: List<Le
         while (node != null && seen.add(node.id)) { list += node; node = byId[node.parentId] }
         list.asReversed()
     }
-    val options = if (query.isNotBlank()) CategoryTree.selectable(type, typed)
-        .filter { CategoryTree.path(it.id, typed).contains(query.trim(), ignoreCase = true) }
-    else typed.filter { it.parentId == parentId }.sortedWith(compareBy<LedgerCategoryEntity> { it.sortOrder }.thenBy { it.name })
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(parentId, query) { listState.scrollToItem(0) }
+    val options = remember(query, typed, parentId) {
+        if (query.isNotBlank()) CategoryTree.selectable(type, typed)
+            .filter { CategoryTree.path(it.id, typed).contains(query.trim(), ignoreCase = true) }
+        else typed.filter { it.parentId == parentId }.sortedWith(compareBy<LedgerCategoryEntity> { it.sortOrder }.thenBy { it.name })
+    }
+    val selectedIndex = if (query.isBlank()) options.indexOfFirst { it.id == current?.id }.coerceAtLeast(0) else 0
+    val listState = key(parentId, query.trim(), selectedIndex) {
+        androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
+    }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("选择分类") }, text = {
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
         Column(Modifier.fillMaxWidth()) {
-            OutlinedTextField(query, { query = it.take(60) }, label = { Text("搜索完整分类路径") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(query, ::changeQuery, label = { Text("搜索完整分类路径") },
+                trailingIcon = if (query.isNotEmpty()) ({
+                    TextButton(onClick = { changeQuery(""); focus.clearFocus() },
+                        modifier = Modifier.testTag("category-clear-search")) { Text("清空") }
+                }) else null,
+                singleLine = true, modifier = Modifier.fillMaxWidth().testTag("category-search"))
             if (query.isBlank()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     TextButton(onClick = { parentId = null }) { Text("全部一级") }
@@ -62,15 +77,20 @@ internal fun LeafCategoryDialog(type: ManualTransactionType, categories: List<Le
                         TextButton(onClick = { parentId = node.id }) { Text("› ${node.name}") }
                     }
                 }
-                Text("第 ${ancestors.size + 1} 级分类", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("第 ${ancestors.size + 1} 级分类", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+                    if (parentId != null) TextButton(onClick = { parentId = byId[parentId]?.parentId },
+                        modifier = Modifier.testTag("category-up")) { Text("上一级") }
+                }
             } else Text("搜索结果 · 显示完整层级", modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
-            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 330.dp)) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 330.dp)) {
                 items(options, key = { it.id }) { node ->
                     val branch = node.id in parents
                     Surface(shape = RoundedCornerShape(12.dp),
-                        color = if (node.id == selectedId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        color = if (node.id == current?.id) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                            .semantics { selected = node.id == current?.id }
                             .testTag("category-option-${node.id}").clickable {
                                 if (branch) parentId = node.id else onSelect(node.id)
                             }) {
@@ -81,13 +101,13 @@ internal fun LeafCategoryDialog(type: ManualTransactionType, categories: List<Le
                                     "第 ${CategoryTree.path(node.id, typed).split(CategoryCatalog.HIERARCHY_SEPARATOR).size} 级 · 点击选用",
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             }
-                            Text(if (branch) "›" else if (node.id == selectedId) "✓" else "选择", color = MaterialTheme.colorScheme.primary)
+                            Text(if (branch) "›" else if (node.id == current?.id) "✓" else "选择", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
                 if (options.isEmpty()) item { Text("没有匹配分类", modifier = Modifier.padding(16.dp)) }
             }
-            if (selectedId != null) Text("当前：${CategoryTree.path(selectedId, typed)}",
+            if (current != null) Text("当前：${CategoryTree.path(current.id, typed)}",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
         }
     }, confirmButton = {}, dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
